@@ -118,7 +118,11 @@ export const RequestsPage = ({ me, query }: { me: Me; query: URLSearchParams }) 
     const pickRange = (value: RangeKey) => {
         if (value === 'custom') {
             setCustomOpen(true);
-            if (!draft.from && !draft.to) set('from', new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString());
+            if (!draft.from && !draft.to) {
+                // Start from the period already shown (30 days for All time), up to now.
+                const days = { '24h': 1, '7d': 7, '30d': 30 }[range as string] || 30;
+                setDraft(d => ({ ...d, from: new Date(Date.now() - days * 24 * 3600 * 1000).toISOString(), to: new Date().toISOString() }));
+            }
             return;
         }
         setCustomOpen(false);

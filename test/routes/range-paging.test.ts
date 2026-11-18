@@ -94,6 +94,9 @@ describe("date ranges and paging", () => {
 		const long = (await get(`/status-trends?from=${from}&to=${to}`)).body;
 		expect(long.hourly).toBe(false);
 		expect(long.server.reduce((a: number, b: number) => a + b, 0)).toBe(30);
+		// Average response time per day: 10 ms where there were requests, a gap elsewhere
+		expect(long.avgMs.filter((v: number | null) => v !== null).every((v: number) => v === 10)).toBe(true);
+		expect(long.avgMs).toContain(null);
 		expect((await get(`/metrics?from=${from}&to=${to}`)).body.totalRequests).toBe(30);
 		expect((await get(`/slow-endpoints?from=${from}&to=${to}`)).body.slowEndpoints.length).toBeGreaterThan(0);
 		const dist = (await get(`/status-dist?from=${from}&to=${to}`)).body.distribution;

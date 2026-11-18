@@ -276,12 +276,15 @@ export const getStatusTrends = async (req: Request, res: Response) => {
 						},
 					},
 					count: { $sum: "$n" },
+					time: { $sum: "$t" },
 				},
 			},
 		])
 			.option({ maxTimeMS: STATS_MAX_MS })
 			.allowDiskUse(true);
 
+		// Total requests and response time per bucket, for the average-response-time line.
+		const timing: Record<string, { n: number; t: number }> = {};
 		const series = {
 			success: {} as Record<string, number>,
 			client: {} as Record<string, number>,
@@ -294,7 +297,11 @@ export const getStatusTrends = async (req: Request, res: Response) => {
 		});
 		result.forEach((item) => {
 			const { bucket, cat } = item._id as { bucket: string; cat: keyof typeof series };
-			if (bucket in series[cat]) series[cat][bucket] = item.count;
+			if (!(bucket in series[cat])) return;
+			series[cat][bucket] = item.count;
+			const slot = (timing[bucket] ??= { n: 0, t: 0 });
+			slot.n += item.count;
+			slot.t += item.time || 0;
 		});
 
 		res.json({
@@ -303,6 +310,8 @@ export const getStatusTrends = async (req: Request, res: Response) => {
 			success: labels.map((d) => series.success[d]),
 			client: labels.map((d) => series.client[d]),
 			server: labels.map((d) => series.server[d]),
+			// null where there were no requests, so the line skips the gap instead of dropping to 0
+			avgMs: labels.map((d) => (timing[d]?.n ? timing[d].t / timing[d].n : null)),
 		});
 	} catch (error) {
 		handleError(error, res, "getStatusTrends");

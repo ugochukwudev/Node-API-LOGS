@@ -35,7 +35,7 @@ type Span = { from: string; to?: string };
 export const OverviewPage = () => {
     const [range, setRange] = useState<Range>('24h');
     // Custom dates being edited, and the ones applied to the charts.
-    const [draft, setDraft] = useState({ from: toLocalInput(new Date(Date.now() - 7 * 24 * 3600 * 1000)), to: '' });
+    const [draft, setDraft] = useState({ from: '', to: '' });
     const [custom, setCustom] = useState<Span | null>(null);
 
     // Every card uses the same from/to, so the numbers agree with each other.
@@ -48,14 +48,20 @@ export const OverviewPage = () => {
     const system = useData(() => api('/api/system'), []);
     const jobs = useData(() => api(`/api/jobs${qs({ limit: 1, ...span() })}`), [key]);
 
-    const applyCustom = () => {
-        const from = localToIso(draft.from);
+    const applyCustom = (d = draft) => {
+        const from = localToIso(d.from);
         if (!from) return;
-        setCustom({ from, to: localToIso(draft.to) || undefined });
+        setCustom({ from, to: localToIso(d.to) || undefined });
     };
     const pickRange = (r: Range) => {
+        if (r === 'custom' && !custom) {
+            // Start from the period already on screen (30 days if none), up to now.
+            const start = new Date(fromFor(range === 'custom' ? '30d' : range));
+            const first = { from: toLocalInput(start), to: toLocalInput(new Date()) };
+            setDraft(first);
+            applyCustom(first);
+        }
         setRange(r);
-        if (r === 'custom' && !custom) applyCustom();
     };
     // Links to Requests carry the same dates.
     const requestsLink = (extra: Record<string, string | number>) => `/requests${qs({ ...span(), ...extra })}`;
@@ -71,6 +77,10 @@ export const OverviewPage = () => {
                       { label: '5xx', values: trends.data.server, colorVar: '--err' },
                   ]
                 : [],
+        [trends.data]
+    );
+    const avgLine = useMemo(
+        () => (trends.data?.avgMs ? { label: 'Avg response time', values: trends.data.avgMs, colorVar: '--accent', format: (v: number) => ms(v) } : undefined),
         [trends.data]
     );
     const distTotal = (dist.data?.distribution || []).reduce((n: number, d: any) => n + d.count, 0);
@@ -98,7 +108,7 @@ export const OverviewPage = () => {
                         <input class="input" type="datetime-local" value={draft.to} onInput={e => setDraft(d => ({ ...d, to: (e.target as HTMLInputElement).value }))} />
                     </label>
                     <button class="btn btn-primary btn-sm">Apply</button>
-                    <span class="muted small">Leave To empty for "now".</span>
+
                 </form>
             )}
             <ErrorNote error={metrics.error} />
@@ -115,11 +125,11 @@ export const OverviewPage = () => {
                 />
             </div>
 
-            <Card title="Requests by outcome">
+            <Card title="Requests by outcome, with average response time">
                 {trends.loading && !trends.data ? (
                     <div class="chart-placeholder"><Spinner /></div>
                 ) : trends.data ? (
-                    <StackedBars labels={trends.data.labels} series={series} hourly={!!trends.data.hourly} />
+                    <StackedBars labels={trends.data.labels} series={series} line={avgLine} hourly={!!trends.data.hourly} />
                 ) : (
                     <ErrorNote error={trends.error} />
                 )}
