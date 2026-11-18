@@ -97,6 +97,39 @@ The dashboard is at `/logs` on your app. The logger **refuses to start** without
 
 From then on, sign in at `/logs` with email, password and the 6-digit code.
 
+<table>
+  <tr>
+    <td width="25%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/auth-invite-dark.png">
+        <img alt="Choose a password from the setup link" src="docs/images/auth-invite-light.png">
+      </picture>
+      <br><sub><b>1.</b> Open the setup link and choose a password</sub>
+    </td>
+    <td width="25%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/auth-qr-dark.png">
+        <img alt="QR code to scan with an authenticator app" src="docs/images/auth-qr-light.png">
+      </picture>
+      <br><sub><b>2.</b> Scan the QR code and enter the 6-digit code</sub>
+    </td>
+    <td width="25%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/auth-backup-dark.png">
+        <img alt="Ten one-time backup codes" src="docs/images/auth-backup-light.png">
+      </picture>
+      <br><sub><b>3.</b> Save your backup codes</sub>
+    </td>
+    <td width="25%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/auth-code-dark.png">
+        <img alt="Two-step sign-in asking for the 6-digit code" src="docs/images/auth-code-light.png">
+      </picture>
+      <br><sub><b>Every sign-in:</b> password, then the code from your app</sub>
+    </td>
+  </tr>
+</table>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/login-dark.png">
   <img alt="Sign-in page over a live stream of request logs" src="docs/images/login-light.png">
