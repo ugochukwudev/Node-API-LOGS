@@ -246,6 +246,16 @@ select.input { padding-right: 28px; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tags code { margin: 0; }
 .tags code.tag-added { background: var(--accent-soft); color: var(--accent); }
+.field-chip { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 6px; padding: 1px 2px 1px 0; background: var(--surface-2); }
+.field-chip code { background: none; padding: 2px 6px; }
+.field-chip.added { border-color: transparent; background: var(--accent-soft); }
+.field-chip.added code { color: var(--accent); }
+.field-chip.off { background: none; border-style: dashed; }
+.field-chip.off code { color: var(--muted); text-decoration: line-through; }
+.chip-x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 6px; border-radius: 4px; }
+.chip-x:hover { color: var(--err); background: var(--err-soft); }
+.chip-btn { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12px; padding: 2px 6px; }
+.chip-note { font-size: 11px; color: var(--muted); padding: 0 6px 0 2px; }
 
 /* Badges */
 .badge { display: inline-block; min-width: 40px; text-align: center; padding: 1px 8px; border-radius: 6px; font-weight: 600; font-size: 12.5px; font-variant-numeric: tabular-nums; text-transform: capitalize; }

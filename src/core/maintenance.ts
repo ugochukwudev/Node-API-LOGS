@@ -1,7 +1,7 @@
 import ApiLog from '../models/apilogs.model';
 import { Task } from '../models/task.model';
 import { getRedactOptions } from '.';
-import { createRedactor, maskedFieldNames, maskedHeaderNames } from './redact';
+import { createRedactor, maskedFieldNames, maskedHeaderNames, parseFieldNames } from './redact';
 import { internalWarn } from './capture';
 import { maskStoredLogs, V2_LOGS } from './migrate';
 
@@ -16,14 +16,7 @@ export const maskSettings = () => {
 };
 
 /** Extra field names typed in the dashboard: `bvn, nin` or an array. */
-export const parseExtraFields = (value: unknown): string[] => {
-    const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
-    const names = list.map(v => String(v).trim()).filter(Boolean);
-    const bad = names.find(n => !/^[A-Za-z0-9_.-]{1,64}$/.test(n));
-    if (bad) throw new Error(`"${bad}" isn't a field name. Use letters, numbers, _ - and dots, separated by commas.`);
-    if (names.length > 50) throw new Error('Add at most 50 extra fields at a time');
-    return Array.from(new Set(names));
-};
+export const parseExtraFields = (value: unknown) => parseFieldNames(value);
 
 /** How many logs from before v3 still store secrets as sent, and the last run. */
 export const maskOldLogsStatus = async () => {

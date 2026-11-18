@@ -4,6 +4,7 @@ import {
     resolveAdmins, resolveJwtSecret, setAdmins, setDashboardBasePath, setEncryptionKey, setJwtSecret,
 } from './config';
 import { bootstrapAdmins } from './accounts';
+import { loadMaskSettings, startMaskSettingsRefresh } from './masking';
 import { configureCore, getWriter } from '.';
 import { createRouteFilter, RoutePattern } from './filter';
 import { RedactOptions } from './redact';
@@ -73,6 +74,9 @@ export const initLogger = (options: LoggerOptions) => {
         .then(async () => {
             await createIndexes();
             await bootstrapAdmins(line => console.log(line));
+            // Fields added in the dashboard, kept in sync across servers.
+            await loadMaskSettings().catch(err => console.error('node api logger: could not load masked fields:', err));
+            startMaskSettingsRefresh();
             startAlertTimers();
         })
         .catch(err => console.error('node api logger db connection error:', err));

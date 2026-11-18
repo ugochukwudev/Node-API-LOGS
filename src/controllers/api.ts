@@ -16,6 +16,7 @@ import { hydrateLog } from "../core/blobs";
 import { buildLogQuery, escapeRegex, LogSearchParams, parseSearchParams, SearchError } from "../core/search";
 import { deleteLogs, deleteSummaries, statsSource } from "../core/retention";
 import { maskOldLogsStatus, parseExtraFields, startMaskOldLogs } from "../core/maintenance";
+import { maskOverview, MaskSettingsError, saveMaskSettings } from "../core/masking";
 import {
 	EXPORT_CONTENT_TYPES,
 	EXPORT_FORMATS,
@@ -394,6 +395,25 @@ export const deleteLogsHandler = async (req: Request, res: Response) => {
 		res.json(result);
 	} catch (error) {
 		handleSearchError(error, res, "deleteLogs");
+	}
+};
+
+/** Admin: which fields are masked, and where each comes from (built in, code, dashboard). */
+export const getMasking = async (req: Request, res: Response) => {
+	try {
+		res.json(await maskOverview());
+	} catch (error) {
+		handleError(error, res, "getMasking");
+	}
+};
+
+/** Admin: save the dashboard's fields: `{ add: [...], remove: [...] }`. Applies to new logs. */
+export const saveMasking = async (req: Request, res: Response) => {
+	try {
+		res.json(await saveMaskSettings(req.body || {}, req.user!.id));
+	} catch (error) {
+		if (error instanceof MaskSettingsError) return res.status(400).json({ message: error.message });
+		handleError(error, res, "saveMasking");
 	}
 };
 

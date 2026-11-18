@@ -21,7 +21,20 @@ export interface Redactor {
 }
 
 // accessToken, access_token and Access-Token all normalise to "accesstoken".
-const normalize = (key: string) => key.toLowerCase().replace(/[_\-\s]/g, '');
+export const normalizeField = (key: string) => key.toLowerCase().replace(/[_\-\s]/g, '');
+const normalize = normalizeField;
+
+/** Field names typed by a person: `bvn, nin` or an array. Throws a readable error for bad ones. */
+export const parseFieldNames = (value: unknown, { max = 50 } = {}): string[] => {
+    const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+    const names = list.map(v => String(v).trim()).filter(Boolean);
+    const bad = names.find(n => !/^[A-Za-z0-9_.-]{1,64}$/.test(n));
+    if (bad) throw new Error(`"${bad}" isn't a field name. Use letters, numbers, _ - and dots, separated by commas.`);
+    if (names.length > max) throw new Error(`At most ${max} fields at a time`);
+    // One entry per normalised name: passCode and pass_code are the same field.
+    const seen = new Set<string>();
+    return names.filter(n => !seen.has(normalize(n)) && seen.add(normalize(n)));
+};
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
     Object.prototype.toString.call(value) === '[object Object]';

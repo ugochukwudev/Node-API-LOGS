@@ -97,7 +97,7 @@ From then on, sign in at `/logs` with email, password and the 6-digit code.
 | `dashboardPath` | `/logs` | Where the dashboard lives, e.g. `/_logs`. |
 | `beginswith` | all paths | Only log paths starting with these prefixes. |
 | `specifics` | none | Never log these paths: exact (`'/health'`), prefix (`'/internal/*'`) or `RegExp`. The query string is ignored. |
-| `redact` | see below | `{ add: ['bvn', 'nin'], remove: ['pin'] }` |
+| `redact` | see below | `{ add: ['bvn', 'nin'], remove: ['pin'] }`. Easier: manage them in **Settings → Masked fields**. |
 | `maxBodyBytes` | `1048576` (1 MB) | Largest response body kept per request. Longer bodies are cut and marked `[TRUNCATED]`. |
 | `alerts.sendEmail` | none | Send alert emails with your own function (see Alerts). |
 
@@ -107,6 +107,10 @@ Before anything is saved, these are replaced with `********` in request bodies, 
 
 **Fields:** `password`, `passwd`, `pwd`, `secret`, `token`, `accessToken`, `refreshToken`, `apiKey`, `authorization`, `cookie`, `otp`, `pin`, `cvv`, `cardNumber`, `ssn`
 **Headers:** `Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`
+
+**Add your own fields in the dashboard:** admins open **Settings → Masked fields**, type names like `passcode, bvn, nin`, and can switch built-in ones off. Changes apply to new logs within 30 seconds on every server, with no redeploy. Names ignore case, `_` and `-` (`passCode` = `pass_code`), and match whole field names (`passcode` doesn't match `password`).
+
+You can also set them in code; the dashboard shows these as "in code":
 
 ```js
 createExpressLogger({ ..., redact: { add: ['bvn', 'nin'], remove: ['pin'] } });
