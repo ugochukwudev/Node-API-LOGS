@@ -65,8 +65,14 @@ export interface IAlertRule {
     /** Error spike: only alert when this many matches happen within spikeWindowMin */
     spikeCount: number | null;
     spikeWindowMin: number;
-    /** At most one email per rule and error kind per this many minutes */
+    /** In a row: alert when one endpoint matches this many times with no other response in between */
+    consecutiveCount: number | null;
+    /** `once`: one email per problem. `interval`: repeat every cooldownMin while it continues. */
+    notify: 'once' | 'interval';
+    /** With `interval`: at most one email per rule and error kind per this many minutes */
     cooldownMin: number;
+    /** With `interval`: most emails per problem; null = no limit */
+    maxEmails: number | null;
     createdAt: Date;
 }
 
@@ -80,7 +86,10 @@ const AlertRuleSchema = new Schema<IAlertRule>({
     minMs: { type: Number, default: null },
     spikeCount: { type: Number, default: null },
     spikeWindowMin: { type: Number, default: 5 },
+    consecutiveCount: { type: Number, default: null },
+    notify: { type: String, enum: ['once', 'interval'], default: 'interval' },
     cooldownMin: { type: Number, default: 15 },
+    maxEmails: { type: Number, default: null },
     createdAt: { type: Date, default: Date.now },
 }, { versionKey: false });
 
@@ -90,7 +99,8 @@ export const AlertRule = mongoose.model<IAlertRule>('ApiLogsAlertRule', AlertRul
 
 /**
  * Flood control, shared by every server instance: one document per rule and
- * error kind, claimed atomically before an email goes out.
+ * error kind (a "problem"), updated atomically before an email goes out.
+ * In-a-row rules also keep one streak document per endpoint.
  */
 export interface IAlertState {
     _id: string;
@@ -98,6 +108,12 @@ export interface IAlertState {
     lastSentAt: Date | null;
     /** Matches since the last email, reported in the next one */
     suppressed: number;
+    /** When this problem last matched; a long quiet gap starts a new problem */
+    lastMatchAt?: Date | null;
+    /** Emails sent for the current problem */
+    emails?: number;
+    /** In-a-row rules: current run of matching responses on one endpoint */
+    streak?: number;
     sample: { method: string; endpoint: string; status: number; logId: string; responseTime: number; date: Date } | null;
 }
 
@@ -106,6 +122,9 @@ const AlertStateSchema = new Schema<IAlertState>({
     ruleId: { type: Schema.Types.ObjectId, default: null },
     lastSentAt: { type: Date, default: null },
     suppressed: { type: Number, default: 0 },
+    lastMatchAt: { type: Date, default: null },
+    emails: { type: Number, default: 0 },
+    streak: { type: Number, default: 0 },
     sample: { type: Schema.Types.Mixed, default: null },
 }, { versionKey: false });
 

@@ -236,6 +236,12 @@ select.input { padding-right: 28px; }
 .pagination-buttons { display: flex; gap: 6px; }
 .custom-range { padding: 12px 14px; }
 .delete-count { font-size: 15px; }
+.choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.choice legend { padding: 0; margin-bottom: 4px; }
+.choice-detail { margin: 0 0 4px 26px; }
+.choice-detail.row { align-items: flex-start; }
+.choice .muted.small { margin: 2px 0 0; }
+.w-num { max-width: 140px; }
 
 /* Badges */
 .badge { display: inline-block; min-width: 40px; text-align: center; padding: 1px 8px; border-radius: 6px; font-weight: 600; font-size: 12.5px; font-variant-numeric: tabular-nums; text-transform: capitalize; }

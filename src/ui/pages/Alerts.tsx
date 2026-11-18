@@ -12,11 +12,21 @@ interface Rule {
     minMs: number | null;
     spikeCount: number | null;
     spikeWindowMin: number;
+    consecutiveCount: number | null;
+    notify?: 'once' | 'interval';
     cooldownMin: number;
+    maxEmails?: number | null;
     canEdit?: boolean;
 }
 
-const BLANK: Rule = { name: '', scope: 'personal', enabled: true, statuses: '5xx', endpoint: '', minMs: null, spikeCount: null, spikeWindowMin: 5, cooldownMin: 15 };
+type Trigger = 'each' | 'spike' | 'row';
+
+const BLANK: Rule = {
+    name: '', scope: 'personal', enabled: true, statuses: '5xx', endpoint: '', minMs: null,
+    spikeCount: null, spikeWindowMin: 5, consecutiveCount: null, notify: 'interval', cooldownMin: 15, maxEmails: 5,
+};
+
+const triggerOf = (r: Rule): Trigger => (r.consecutiveCount ? 'row' : r.spikeCount ? 'spike' : 'each');
 
 const summary = (r: Rule) => {
     const parts: string[] = [];
@@ -24,8 +34,12 @@ const summary = (r: Rule) => {
     if (r.endpoint) parts.push(`URL contains "${r.endpoint}"`);
     if (r.minMs) parts.push(`slower than ${r.minMs} ms`);
     let text = parts.join(', ');
-    if (r.spikeCount) text += ` · when ${r.spikeCount}+ happen within ${r.spikeWindowMin} min`;
-    return `${text} · at most every ${r.cooldownMin} min`;
+    if (r.consecutiveCount) text += ` · ${r.consecutiveCount} in a row on one endpoint`;
+    else if (r.spikeCount) text += ` · when ${r.spikeCount}+ happen within ${r.spikeWindowMin} min`;
+    const often = r.notify === 'once'
+        ? 'one email per problem'
+        : `every ${r.cooldownMin} min while it continues${r.maxEmails ? `, max ${r.maxEmails} emails` : ''}`;
+    return `${text} · ${often}`;
 };
 
 export const AlertsPage = ({ me }: { me: Me }) => {
@@ -117,8 +131,8 @@ export const AlertsPage = ({ me }: { me: Me }) => {
 };
 
 const RuleModal = ({ me, rule, onClose, onSaved }: { me: Me; rule: Rule; onClose: () => void; onSaved: () => void }) => {
-    const [r, setR] = useState<Rule>(rule);
-    const [spike, setSpike] = useState(!!rule.spikeCount);
+    const [r, setR] = useState<Rule>({ notify: 'interval', maxEmails: null, ...rule });
+    const [trigger, setTrigger] = useState<Trigger>(triggerOf(rule));
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const set = <K extends keyof Rule>(k: K, v: Rule[K]) => setR(x => ({ ...x, [k]: v }));
@@ -128,7 +142,11 @@ const RuleModal = ({ me, rule, onClose, onSaved }: { me: Me; rule: Rule; onClose
         e.preventDefault();
         setBusy(true);
         setError(null);
-        const body = { ...r, spikeCount: spike ? r.spikeCount || 10 : null };
+        const body = {
+            ...r,
+            spikeCount: trigger === 'spike' ? r.spikeCount || 10 : null,
+            consecutiveCount: trigger === 'row' ? r.consecutiveCount || 10 : null,
+        };
         try {
             if (r._id) await put(`/api/alerts/rules/${r._id}`, body);
             else await post('/api/alerts/rules', body);
@@ -183,23 +201,65 @@ const RuleModal = ({ me, rule, onClose, onSaved }: { me: Me; rule: Rule; onClose
                 <Field label="Slower than (ms)" hint="Optional.">
                     <input class="input" type="number" min="1" value={r.minMs ?? ''} onInput={e => set('minMs', numOrNull((e.target as HTMLInputElement).value))} />
                 </Field>
-                <label class="check">
-                    <input type="checkbox" checked={spike} onChange={e => setSpike((e.target as HTMLInputElement).checked)} />
-                    Only when it keeps happening (an error spike)
-                </label>
-                {spike && (
-                    <div class="row nowrap">
-                        <Field label="At least">
-                            <input class="input" type="number" min="2" value={r.spikeCount ?? 10} onInput={e => set('spikeCount', numOrNull((e.target as HTMLInputElement).value))} />
-                        </Field>
-                        <Field label="Within (minutes)">
-                            <input class="input" type="number" min="1" value={r.spikeWindowMin} onInput={e => set('spikeWindowMin', Number((e.target as HTMLInputElement).value))} />
-                        </Field>
-                    </div>
-                )}
-                <Field label="At most one email every (minutes)" hint="Repeats during this time are counted and sent as one follow-up.">
-                    <input class="input" type="number" min="1" max="1440" value={r.cooldownMin} onInput={e => set('cooldownMin', Number((e.target as HTMLInputElement).value))} />
-                </Field>
+                <fieldset class="choice">
+                    <legend class="field-label">When</legend>
+                    <label class="check">
+                        <input type="radio" name="trigger" checked={trigger === 'each'} onChange={() => setTrigger('each')} />
+                        On the first match
+                    </label>
+                    <label class="check">
+                        <input type="radio" name="trigger" checked={trigger === 'row'} onChange={() => setTrigger('row')} />
+                        When one endpoint matches several times in a row
+                    </label>
+                    {trigger === 'row' && (
+                        <div class="choice-detail">
+                            <Field label="Times in a row" hint="Counted per endpoint (method + path). Any other response, such as a 200, starts the count again.">
+                                <input class="input w-num" type="number" min="2" max="10000" value={r.consecutiveCount ?? 10} onInput={e => set('consecutiveCount', numOrNull((e.target as HTMLInputElement).value))} />
+                            </Field>
+                        </div>
+                    )}
+                    <label class="check">
+                        <input type="radio" name="trigger" checked={trigger === 'spike'} onChange={() => setTrigger('spike')} />
+                        When many match within a few minutes (an error spike)
+                    </label>
+                    {trigger === 'spike' && (
+                        <div class="row nowrap choice-detail">
+                            <Field label="At least">
+                                <input class="input" type="number" min="2" value={r.spikeCount ?? 10} onInput={e => set('spikeCount', numOrNull((e.target as HTMLInputElement).value))} />
+                            </Field>
+                            <Field label="Within (minutes)">
+                                <input class="input" type="number" min="1" value={r.spikeWindowMin} onInput={e => set('spikeWindowMin', Number((e.target as HTMLInputElement).value))} />
+                            </Field>
+                        </div>
+                    )}
+                </fieldset>
+                <fieldset class="choice">
+                    <legend class="field-label">How often to email</legend>
+                    <label class="check">
+                        <input type="radio" name="notify" checked={r.notify === 'once'} onChange={() => set('notify', 'once')} />
+                        Once per problem
+                    </label>
+                    <label class="check">
+                        <input type="radio" name="notify" checked={r.notify !== 'once'} onChange={() => set('notify', 'interval')} />
+                        Again while it continues
+                    </label>
+                    {r.notify !== 'once' && (
+                        <div class="row nowrap choice-detail">
+                            <Field label="Every (minutes)">
+                                <input class="input" type="number" min="1" max="1440" value={r.cooldownMin} onInput={e => set('cooldownMin', Number((e.target as HTMLInputElement).value))} />
+                            </Field>
+                            <Field label="At most (emails)" hint="Empty = no limit">
+                                <input class="input" type="number" min="1" max="1000" value={r.maxEmails ?? ''} placeholder="No limit" onInput={e => set('maxEmails', numOrNull((e.target as HTMLInputElement).value))} />
+                            </Field>
+                        </div>
+                    )}
+                    <p class="muted small">
+                        {r.notify === 'once'
+                            ? 'One email, then quiet until the problem is over: '
+                            : 'Repeats in between are counted into the next email. Emails stop at the limit until the problem is over: '}
+                        {trigger === 'row' ? 'the endpoint responds normally again.' : 'an hour with no matches.'}
+                    </p>
+                </fieldset>
                 {me.role === 'admin' && !r._id && (
                     <Field label="Who gets it">
                         <select class="input" value={r.scope} onChange={e => set('scope', (e.target as HTMLSelectElement).value as Rule['scope'])}>
