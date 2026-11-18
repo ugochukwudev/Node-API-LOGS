@@ -306,10 +306,13 @@ select.input { padding-right: 28px; }
 .help-btn:hover, .help[open] .help-btn { color: var(--text); border-color: var(--muted); }
 .help-pop { width: 300px; max-width: calc(100vw - 32px); padding: 12px 14px; gap: 8px; font-size: 13px; line-height: 1.5; }
 .help-pop p { margin: 0; }
+.help-pop .list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.card-actions .help-pop { width: 360px; }
 /* Phones: open under the page title at full width instead of off the left edge. */
 @media (max-width: 640px) {
-    .page-head { position: relative; }
+    .page-head, .card-head { position: relative; }
     .help { position: static; }
+    .card-actions .help-pop { width: auto; }
     .help-pop { left: 0; right: 0; width: auto; }
 }
 .note { padding: 10px 14px; border-radius: 8px; font-size: 13.5px; }

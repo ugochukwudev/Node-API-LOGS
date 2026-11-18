@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, del, Me, post, put } from '../api';
-import { Card, CopyButton, ErrorNote, Field, Modal, Spinner, toast, useData } from '../components';
+import { Card, CopyButton, ErrorNote, Field, Help, Link, Modal, Spinner, toast, useData } from '../components';
 import { dateTime, num, relative, toLocalInput } from '../format';
 
 export const SettingsPage = ({ me }: { me: Me; onMeChange: (m: Me) => void }) => (
@@ -310,7 +310,23 @@ const OldLogsSection = () => {
     const pctDone = task?.total ? Math.min(100, (task.done / task.total) * 100) : 0;
 
     return (
-        <Card title="Secrets in logs from before v3">
+        <Card
+            title="Secrets in logs from before v3"
+            actions={
+                <Help label="What does masking old logs change?">
+                    <strong>What masking changes</strong>
+                    <p>In each log saved before v3:</p>
+                    <ul class="list">
+                        <li>Secret fields in request and response bodies, such as <code>password</code>, <code>token</code>, <code>apiKey</code>, <code>otp</code>, <code>pin</code>, <code>cvv</code> and any you added in <code>redact</code>, become <code>********</code>.</li>
+                        <li>The <code>Authorization</code>, <code>Cookie</code>, <code>Set-Cookie</code> and <code>X-API-Key</code> headers become <code>********</code>.</li>
+                        <li>Secrets in URLs, like <code>?token=…</code>, become <code>********</code>.</li>
+                        <li>Bodies move to the store-once format, so identical bodies are kept once and the database gets smaller.</li>
+                    </ul>
+                    <p><strong>Unchanged:</strong> emails and every other field, the URL path, status, timing, dates, IP, console output, and the Overview charts.</p>
+                    <p class="muted">The original values are overwritten in your database and can't be recovered. Logs saved by v3 are already masked and aren't touched.</p>
+                </Help>
+            }
+        >
             <div class="pad stack">
                 {running ? (
                     <>
@@ -329,6 +345,11 @@ const OldLogsSection = () => {
                             {remaining == null ? 'Some logs' : <strong>{num(remaining)} logs</strong>} saved before v3 still contain passwords, tokens and other
                             secrets exactly as they were sent. Until they are masked, they show unmasked here and in exports.
                         </p>
+                        <div class="note note-warn">
+                            <strong>Before you start:</strong> this permanently changes these logs in your database. The original passwords, tokens and keys are
+                            overwritten with <code>********</code> and can't be recovered. If you might need them, export the old logs first from{' '}
+                            <Link to="/requests?range=all">Requests (All time) → Export</Link>.
+                        </div>
                         {task?.stalled && (
                             <div class="note note-warn">
                                 The last run stopped at {num(task.done)} of {num(task.total)}, probably because the server restarted. Start it again to

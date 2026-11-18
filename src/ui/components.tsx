@@ -41,6 +41,14 @@ export const Card = ({ title, actions, children, class: cls }: { title?: Compone
     </section>
 );
 
+/** A "?" that opens a short explanation. */
+export const Help = ({ label, children }: { label: string; children: ComponentChildren }) => (
+    <details class="menu help">
+        <summary class="help-btn" aria-label={label} title={label}>?</summary>
+        <div class="menu-list help-pop" role="note">{children}</div>
+    </details>
+);
+
 export const CopyButton = ({ text, label = 'Copy' }: { text: string; label?: string }) => {
     const [done, setDone] = useState(false);
     return (

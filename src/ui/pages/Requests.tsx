@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, BASE, Me, post, qs } from '../api';
 import { navigate } from '../router';
-import { ErrorNote, Field, Link, MethodBadge, Modal, Spinner, StatusBadge, toast, useData, Empty } from '../components';
+import { ErrorNote, Field, Help, Link, MethodBadge, Modal, Spinner, StatusBadge, toast, useData, Empty } from '../components';
 import { dateTime, ms, num, shortDateTime, toLocalInput } from '../format';
 
 export const FILTER_KEYS = [
@@ -152,15 +152,12 @@ export const RequestsPage = ({ me, query }: { me: Me; query: URLSearchParams }) 
                     {me.role === 'admin' && (
                         <>
                             <button class="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>Delete matching…</button>
-                            <details class="menu help">
-                                <summary class="help-btn" aria-label="What does Delete matching do?" title="What does Delete matching do?">?</summary>
-                                <div class="menu-list help-pop" role="note">
-                                    <strong>What "Delete matching" deletes</strong>
-                                    <p>Exactly the requests this list shows: the date range chosen above (for example "30 days" or "All time") plus any filters you've applied.</p>
-                                    <p>You'll see how many requests that is before anything is deleted. Hourly totals are kept, so the Overview charts don't change.</p>
-                                    <p class="muted">Earlier versions deleted requests of any age when no start date was set. That no longer happens.</p>
-                                </div>
-                            </details>
+                            <Help label="What does Delete matching do?">
+                                <strong>What "Delete matching" deletes</strong>
+                                <p>Exactly the requests this list shows: the date range chosen above (for example "30 days" or "All time") plus any filters you've applied.</p>
+                                <p>You'll see how many requests that is before anything is deleted. Hourly totals are kept, so the Overview charts don't change.</p>
+                                <p class="muted">Earlier versions deleted requests of any age when no start date was set. That no longer happens.</p>
+                            </Help>
                         </>
                     )}
                 </div>
