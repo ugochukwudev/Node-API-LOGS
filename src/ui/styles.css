@@ -295,6 +295,17 @@ select.input { padding-right: 28px; }
 .menu-list a:hover { background: var(--surface-2); text-decoration: none; }
 .menu-disabled { color: var(--muted); }
 .menu-note { margin: 4px 10px 6px; color: var(--muted); font-size: 12px; }
+.help { align-self: center; }
+.help-btn { list-style: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; user-select: none; }
+.help-btn:hover, .help[open] .help-btn { color: var(--text); border-color: var(--muted); }
+.help-pop { width: 300px; max-width: calc(100vw - 32px); padding: 12px 14px; gap: 8px; font-size: 13px; line-height: 1.5; }
+.help-pop p { margin: 0; }
+/* Phones: open under the page title at full width instead of off the left edge. */
+@media (max-width: 640px) {
+    .page-head { position: relative; }
+    .help { position: static; }
+    .help-pop { left: 0; right: 0; width: auto; }
+}
 .note { padding: 10px 14px; border-radius: 8px; font-size: 13.5px; }
 .note p { margin: 0 0 8px; }
 .note-err { background: var(--err-soft); color: var(--err); }

@@ -141,7 +141,7 @@ export const OverviewPage = () => {
                             </tbody>
                         </table>
                     ) : (
-                        <p class="muted pad">{slow.loading ? 'Loading…' : 'No requests in this period.'}</p>
+                        slow.error ? <div class="pad"><ErrorNote error={slow.error} /></div> : <p class="muted pad">{slow.loading ? 'Loading…' : 'No requests in this period.'}</p>
                     )}
                 </Card>
 
@@ -157,7 +157,7 @@ export const OverviewPage = () => {
                             ))}
                         </ul>
                     ) : (
-                        <p class="muted pad">{dist.loading ? 'Loading…' : 'No requests in this period.'}</p>
+                        dist.error ? <div class="pad"><ErrorNote error={dist.error} /></div> : <p class="muted pad">{dist.loading ? 'Loading…' : 'No requests in this period.'}</p>
                     )}
                 </Card>
             </div>

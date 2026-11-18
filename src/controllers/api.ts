@@ -137,6 +137,9 @@ export const getLogById = async (req: Request, res: Response) => {
 	}
 };
 
+/** Charts over long ranges add up many logs; give them time on remote databases. */
+const STATS_MAX_MS = 20000;
+
 /** A custom chart range from ISO `from` (and optional `to`); null when not given. */
 const customRange = (query: Request["query"]) => {
 	const date = (key: string) => {
@@ -178,7 +181,7 @@ export const getMetrics = async (req: Request, res: Response) => {
 				},
 			},
 		])
-			.option({ maxTimeMS: 5000 })
+			.option({ maxTimeMS: STATS_MAX_MS })
 			.allowDiskUse(true);
 
 		const totals = result?.totals[0] || { totalRequests: 0, totalTime: 0, errorCount: 0 };
@@ -204,7 +207,7 @@ export const getStatusDistribution = async (req: Request, res: Response) => {
 			{ $group: { _id: "$status", count: { $sum: "$n" } } },
 			{ $sort: { _id: 1 } },
 		])
-			.option({ maxTimeMS: 5000 })
+			.option({ maxTimeMS: STATS_MAX_MS })
 			.allowDiskUse(true);
 
 		res.json({ distribution });
@@ -276,7 +279,7 @@ export const getStatusTrends = async (req: Request, res: Response) => {
 				},
 			},
 		])
-			.option({ maxTimeMS: 5000 })
+			.option({ maxTimeMS: STATS_MAX_MS })
 			.allowDiskUse(true);
 
 		const series = {
@@ -318,7 +321,7 @@ export const getSlowEndpoints = async (req: Request, res: Response) => {
 			{ $sort: { avgTime: -1 } },
 			{ $limit: 5 },
 		])
-			.option({ maxTimeMS: 5000 })
+			.option({ maxTimeMS: STATS_MAX_MS })
 			.allowDiskUse(true);
 
 		res.json({ slowEndpoints });

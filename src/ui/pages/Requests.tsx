@@ -146,7 +146,18 @@ export const RequestsPage = ({ me, query }: { me: Me; query: URLSearchParams }) 
                         </div>
                     </details>
                     {me.role === 'admin' && (
-                        <button class="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>Delete matching…</button>
+                        <>
+                            <button class="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>Delete matching…</button>
+                            <details class="menu help">
+                                <summary class="help-btn" aria-label="What does Delete matching do?" title="What does Delete matching do?">?</summary>
+                                <div class="menu-list help-pop" role="note">
+                                    <strong>What "Delete matching" deletes</strong>
+                                    <p>Exactly the requests this list shows: the date range chosen above (for example "30 days" or "All time") plus any filters you've applied.</p>
+                                    <p>You'll see how many requests that is before anything is deleted. Hourly totals are kept, so the Overview charts don't change.</p>
+                                    <p class="muted">Earlier versions deleted requests of any age when no start date was set. That no longer happens.</p>
+                                </div>
+                            </details>
+                        </>
                     )}
                 </div>
             </div>
