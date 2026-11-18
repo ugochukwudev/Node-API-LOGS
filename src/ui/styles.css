@@ -242,6 +242,10 @@ select.input { padding-right: 28px; }
 .choice-detail.row { align-items: flex-start; }
 .choice .muted.small { margin: 2px 0 0; }
 .w-num { max-width: 140px; }
+.stack-sm { display: flex; flex-direction: column; gap: 6px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tags code { margin: 0; }
+.tags code.tag-added { background: var(--accent-soft); color: var(--accent); }
 
 /* Badges */
 .badge { display: inline-block; min-width: 40px; text-align: center; padding: 1px 8px; border-radius: 6px; font-weight: 600; font-size: 12.5px; font-variant-numeric: tabular-nums; text-transform: capitalize; }

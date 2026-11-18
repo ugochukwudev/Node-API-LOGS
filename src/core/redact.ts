@@ -32,6 +32,18 @@ const maskValue = (value: unknown) =>
 
 const MAX_DEPTH = 50;
 
+/** The field names a redactor with these options masks (as configured, not normalised). */
+export const maskedFieldNames = ({ add = [], remove = [] }: RedactOptions = {}) => {
+    const removed = new Set(remove.map(normalize));
+    return Array.from(new Set([...DEFAULT_SENSITIVE_FIELDS, ...add])).filter(f => !removed.has(normalize(f)));
+};
+
+/** The headers a redactor with these options masks. */
+export const maskedHeaderNames = ({ remove = [] }: RedactOptions = {}) => {
+    const removed = new Set(remove.map(normalize));
+    return DEFAULT_SENSITIVE_HEADERS.filter(h => !removed.has(normalize(h)));
+};
+
 export const createRedactor = ({ add = [], remove = [] }: RedactOptions = {}): Redactor => {
     const removed = new Set(remove.map(normalize));
     const fields = new Set(

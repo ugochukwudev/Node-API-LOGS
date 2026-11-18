@@ -70,10 +70,30 @@ describe("masking old logs from the dashboard", () => {
 		expect((await maskOldLogsStatus()).remaining).toBe(0);
 	});
 
+	it("masks extra fields given for this run, on top of the app's settings", async () => {
+		await insertV2Logs(2);
+		await ApiLog.collection.updateMany({}, { $set: { "requestBody.nin": "123", "requestBody.walletPhrase": "seed words" } });
+		const status = await maskOldLogsStatus();
+		expect(status.settings.fields).toEqual(expect.arrayContaining(["password", "bvn"]));
+		expect(status.settings.added).toEqual(["bvn"]);
+
+		await request(app).post("/logs/api/maintenance/mask-old-logs").set("Cookie", session("admin")).send({ extraFields: "nin, $where" }).expect(400);
+		const res = await request(app)
+			.post("/logs/api/maintenance/mask-old-logs")
+			.set("Cookie", session("admin"))
+			.send({ extraFields: "nin, walletPhrase" })
+			.expect(200);
+		expect(res.body.task.extraFields).toEqual(["nin", "walletPhrase"]);
+		for (let i = 0; i < 100 && (await maskOldLogsStatus()).task!.running; i++) await new Promise((r) => setTimeout(r, 50));
+
+		const log = (await hydrateLog((await ApiLog.findOne({}).lean()) as any)) as any;
+		expect(log.requestBody).toMatchObject({ password: MASK, bvn: MASK, nin: MASK, walletPhrase: MASK });
+	});
+
 	it("is for admins only", async () => {
 		await request(app).get("/logs/api/maintenance/mask-old-logs").set("Cookie", session("dev")).expect(403);
 		await request(app).post("/logs/api/maintenance/mask-old-logs").set("Cookie", session("dev")).expect(403);
 		const res = await request(app).get("/logs/api/maintenance/mask-old-logs").set("Cookie", session("admin")).expect(200);
-		expect(res.body).toEqual({ remaining: 0, task: null });
+		expect(res.body).toMatchObject({ remaining: 0, task: null });
 	});
 });

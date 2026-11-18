@@ -46,7 +46,7 @@ Old links redirect. You can move the dashboard with `dashboardPath: '/_logs'`.
 
 ## 4. Optional: mask secrets in old logs
 
-v2 stored passwords, tokens and auth headers as sent, and the dashboard shows those old logs as they are stored. To mask them, and move their bodies to the new store-once format, an admin opens **Settings → Secrets in logs from before v3** and chooses **Mask secrets in old logs**. It runs in the background with your `redact` settings and shows its progress; if the server restarts, start it again and it carries on.
+v2 stored passwords, tokens and auth headers as sent, and the dashboard shows those old logs as they are stored. To mask them, and move their bodies to the new store-once format, an admin opens **Settings → Secrets in logs from before v3** and chooses **Mask secrets in old logs**. It runs in the background with your `redact` settings, plus any extra fields you type in for that run (like `nin, walletPhrase`), and shows its progress; if the server restarts, start it again and it carries on.
 
 Or run it from the server instead:
 

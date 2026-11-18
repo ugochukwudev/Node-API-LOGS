@@ -17,6 +17,8 @@ export interface ITask {
     finishedAt: Date | null;
     error: string | null;
     startedBy: string | null;
+    /** Extra fields masked in this run, on top of the app's settings */
+    extraFields: string[];
 }
 
 const TaskSchema = new Schema<ITask>({
@@ -29,6 +31,7 @@ const TaskSchema = new Schema<ITask>({
     finishedAt: { type: Date, default: null },
     error: { type: String, default: null },
     startedBy: { type: String, default: null },
+    extraFields: { type: [String], default: [] },
 }, { versionKey: false });
 
 export const Task = mongoose.model<ITask>('ApiLogsTask', TaskSchema);

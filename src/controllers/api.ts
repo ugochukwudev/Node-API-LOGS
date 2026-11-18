@@ -15,7 +15,7 @@ import { handleError, handleTimeoutError } from "../utils/error-handlers";
 import { hydrateLog } from "../core/blobs";
 import { buildLogQuery, escapeRegex, LogSearchParams, parseSearchParams, SearchError } from "../core/search";
 import { deleteLogs, deleteSummaries, statsSource } from "../core/retention";
-import { maskOldLogsStatus, startMaskOldLogs } from "../core/maintenance";
+import { maskOldLogsStatus, parseExtraFields, startMaskOldLogs } from "../core/maintenance";
 import {
 	EXPORT_CONTENT_TYPES,
 	EXPORT_FORMATS,
@@ -407,7 +407,13 @@ export const getMaskOldLogs = async (req: Request, res: Response) => {
 /** Admin: start masking pre-v3 logs in the background. */
 export const startMaskOldLogsHandler = async (req: Request, res: Response) => {
 	try {
-		const { started } = await startMaskOldLogs(req.user!.id);
+		let extraFields: string[];
+		try {
+			extraFields = parseExtraFields(req.body?.extraFields);
+		} catch (err) {
+			return res.status(400).json({ message: (err as Error).message });
+		}
+		const { started } = await startMaskOldLogs(req.user!.id, { extraFields });
 		if (!started) return res.status(409).json({ message: "Already running" });
 		res.json(await maskOldLogsStatus());
 	} catch (error) {

@@ -280,7 +280,10 @@ const OldLogsSection = () => {
     const status = useData(() => api('/api/maintenance/mask-old-logs'), []);
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [extra, setExtra] = useState('');
+    const [startError, setStartError] = useState<string | null>(null);
     const task = status.data?.task;
+    const settings = status.data?.settings;
     const remaining: number | null | undefined = status.data?.remaining;
     const running = !!task?.running;
 
@@ -293,13 +296,15 @@ const OldLogsSection = () => {
 
     const start = async () => {
         setBusy(true);
+        setStartError(null);
         try {
-            await post('/api/maintenance/mask-old-logs');
+            await post('/api/maintenance/mask-old-logs', { extraFields: extra });
             toast('Masking started. You can leave this page.');
             setConfirming(false);
+            setExtra('');
             status.reload();
         } catch (err) {
-            toast((err as Error).message, 'err');
+            setStartError((err as Error).message);
         } finally {
             setBusy(false);
         }
@@ -317,7 +322,7 @@ const OldLogsSection = () => {
                     <strong>What masking changes</strong>
                     <p>In each log saved before v3:</p>
                     <ul class="list">
-                        <li>Secret fields in request and response bodies, such as <code>password</code>, <code>token</code>, <code>apiKey</code>, <code>otp</code>, <code>pin</code>, <code>cvv</code> and any you added in <code>redact</code>, become <code>********</code>.</li>
+                        <li>Secret fields in request and response bodies, such as <code>password</code>, <code>token</code>, <code>apiKey</code>, <code>otp</code>, <code>pin</code>, <code>cvv</code>, any you added in <code>redact</code> and any extra fields you enter when you start, become <code>********</code>.</li>
                         <li>The <code>Authorization</code>, <code>Cookie</code>, <code>Set-Cookie</code> and <code>X-API-Key</code> headers become <code>********</code>.</li>
                         <li>Secrets in URLs, like <code>?token=…</code>, become <code>********</code>.</li>
                         <li>Bodies move to the store-once format, so identical bodies are kept once and the database gets smaller.</li>
@@ -338,6 +343,7 @@ const OldLogsSection = () => {
                 ) : remaining === 0 ? (
                     <p class="muted">
                         All logs are masked.{task?.status === 'done' && ` The last run masked ${num(task.done)} logs, ${relative(task.finishedAt)}.`}
+                        {task?.extraFields?.length ? ` Extra fields: ${task.extraFields.join(', ')}.` : ''}
                     </p>
                 ) : (
                     <>
@@ -376,10 +382,29 @@ const OldLogsSection = () => {
                         </>
                     }
                 >
+                    <ErrorNote error={startError} />
                     <p>
                         This permanently replaces passwords, tokens, API keys and other secrets in {remaining ? <strong>{num(remaining)} old logs</strong> : 'old logs'} with{' '}
-                        <code>********</code>, using the same fields as new logs (including your <code>redact</code> settings). Emails and everything else stay as they are.
+                        <code>********</code>. Emails and everything else stay as they are.
                     </p>
+                    {settings && (
+                        <div class="stack-sm">
+                            <span class="field-label">Masked already (built in{settings.added.length ? ' + your redact.add' : ''})</span>
+                            <div class="tags">
+                                {settings.fields.map((f: string) => (
+                                    <code key={f} class={settings.added.includes(f) ? 'tag-added' : ''}>{f}</code>
+                                ))}
+                            </div>
+                            <span class="muted small">Headers: {settings.headers.join(', ')}. Matching ignores case, _ and -.</span>
+                            {settings.removed.length > 0 && <span class="muted small">Not masked (your redact.remove): {settings.removed.join(', ')}</span>}
+                        </div>
+                    )}
+                    <Field
+                        label="Also mask these fields (optional)"
+                        hint="Separate with commas. They apply to this run only; to mask them in new logs too, add them to redact.add in your logger setup."
+                    >
+                        <input class="input" value={extra} placeholder="nin, walletPhrase" onInput={e => setExtra((e.target as HTMLInputElement).value)} />
+                    </Field>
                     <p><strong>This can't be undone.</strong> Export the old logs first if you might need the original values.</p>
                     <p class="muted small">It runs in the background in small batches with short pauses, so your app keeps responding. You can leave this page.</p>
                 </Modal>

@@ -12,15 +12,20 @@ export interface CoreOptions {
 
 const state = {
     writer: new LogWriter({ redactor: createRedactor() }),
+    redact: {} as RedactOptions,
     maxBodyBytes: DEFAULT_MAX_BODY_BYTES,
 };
 
 export const configureCore = ({ redact, maxBodyBytes }: CoreOptions = {}) => {
+    state.redact = redact || {};
     state.writer.redactor = createRedactor(redact);
     if (maxBodyBytes) state.maxBodyBytes = maxBodyBytes;
 };
 
 export const getWriter = () => state.writer;
+
+/** The `redact` option the app was set up with. */
+export const getRedactOptions = () => state.redact;
 
 /** What an adapter must read from its framework's request once the response is done. */
 export interface RequestInfo {
