@@ -212,6 +212,7 @@ select.input { padding-right: 28px; }
 .chip { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; font-size: 13px; text-transform: capitalize; }
 .chip:hover { color: var(--text); }
 .chip.active { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+.chips-plain .chip { text-transform: none; }
 .count { margin-left: 4px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .segmented { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 3px; gap: 2px; }
 .segmented button { border: 0; background: none; color: var(--muted); padding: 5px 12px; border-radius: 6px; cursor: pointer; font-weight: 550; font-size: 13px; }
@@ -233,6 +234,8 @@ select.input { padding-right: 28px; }
 .url-cell a { color: var(--text); }
 .pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); }
 .pagination-buttons { display: flex; gap: 6px; }
+.custom-range { padding: 12px 14px; }
+.delete-count { font-size: 15px; }
 
 /* Badges */
 .badge { display: inline-block; min-width: 40px; text-align: center; padding: 1px 8px; border-radius: 6px; font-weight: 600; font-size: 12.5px; font-variant-numeric: tabular-nums; text-transform: capitalize; }
