@@ -46,13 +46,15 @@ Old links redirect. You can move the dashboard with `dashboardPath: '/_logs'`.
 
 ## 4. Optional: mask secrets in old logs
 
-v2 stored passwords, tokens and auth headers as sent. To mask them in logs you already have, and move their bodies to the new store-once format:
+v2 stored passwords, tokens and auth headers as sent, and the dashboard shows those old logs as they are stored. To mask them, and move their bodies to the new store-once format, an admin opens **Settings → Secrets in logs from before v3** and chooses **Mask secrets in old logs**. It runs in the background with your `redact` settings and shows its progress; if the server restarts, start it again and it carries on.
+
+Or run it from the server instead:
 
 ```bash
 MONGODB_URI=… npx node-api-logs mask-old-logs            # add --add bvn,nin to match your redact config
 ```
 
-It only touches v2 logs and is safe to run more than once.
+Either way it only touches v2 logs, is safe to run more than once, and can't be undone.
 
 ## 5. Optional: new features
 

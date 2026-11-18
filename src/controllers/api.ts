@@ -15,6 +15,7 @@ import { handleError, handleTimeoutError } from "../utils/error-handlers";
 import { hydrateLog } from "../core/blobs";
 import { buildLogQuery, escapeRegex, LogSearchParams, parseSearchParams, SearchError } from "../core/search";
 import { deleteLogs, deleteSummaries, statsSource } from "../core/retention";
+import { maskOldLogsStatus, startMaskOldLogs } from "../core/maintenance";
 import {
 	EXPORT_CONTENT_TYPES,
 	EXPORT_FORMATS,
@@ -391,6 +392,26 @@ export const deleteLogsHandler = async (req: Request, res: Response) => {
 		res.json(result);
 	} catch (error) {
 		handleSearchError(error, res, "deleteLogs");
+	}
+};
+
+/** Admin: how many pre-v3 logs still hold unmasked secrets, and the progress of masking them. */
+export const getMaskOldLogs = async (req: Request, res: Response) => {
+	try {
+		res.json(await maskOldLogsStatus());
+	} catch (error) {
+		handleError(error, res, "getMaskOldLogs");
+	}
+};
+
+/** Admin: start masking pre-v3 logs in the background. */
+export const startMaskOldLogsHandler = async (req: Request, res: Response) => {
+	try {
+		const { started } = await startMaskOldLogs(req.user!.id);
+		if (!started) return res.status(409).json({ message: "Already running" });
+		res.json(await maskOldLogsStatus());
+	} catch (error) {
+		handleError(error, res, "startMaskOldLogs");
 	}
 };
 

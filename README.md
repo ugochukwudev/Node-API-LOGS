@@ -177,7 +177,7 @@ Run on the server, with `MONGODB_URI` set (or `--mongo-uri`):
 ```bash
 npx node-api-logs invite you@company.com --url https://api.company.com   # setup link (new people, lost password)
 npx node-api-logs reset-2fa you@company.com                               # set up the authenticator again
-npx node-api-logs mask-old-logs --add bvn,nin                             # mask secrets in logs saved before v3
+npx node-api-logs mask-old-logs --add bvn,nin                             # mask secrets in logs saved before v3 (also a button in Settings)
 npx node-api-logs cleanup-bodies                                          # delete stored bodies no log uses
 ```
 

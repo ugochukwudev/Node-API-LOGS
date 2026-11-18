@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, del, Me, post, put } from '../api';
-import { Card, CopyButton, ErrorNote, Field, Spinner, toast, useData } from '../components';
+import { Card, CopyButton, ErrorNote, Field, Modal, Spinner, toast, useData } from '../components';
 import { dateTime, num, relative, toLocalInput } from '../format';
 
 export const SettingsPage = ({ me }: { me: Me; onMeChange: (m: Me) => void }) => (
@@ -21,6 +21,7 @@ export const SettingsPage = ({ me }: { me: Me; onMeChange: (m: Me) => void }) =>
                 <TeamSection me={me} />
                 <EmailSection />
                 <DataSection />
+                <OldLogsSection />
             </>
         )}
     </div>
@@ -270,6 +271,98 @@ const DataSection = () => {
                     <button class="btn btn-danger-ghost">{before ? 'Delete older totals' : 'Delete all totals'}</button>
                 </form>
             </div>
+        </Card>
+    );
+};
+
+/** Logs saved before v3 hold secrets as sent; admins can mask them in the background. */
+const OldLogsSection = () => {
+    const status = useData(() => api('/api/maintenance/mask-old-logs'), []);
+    const [confirming, setConfirming] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const task = status.data?.task;
+    const remaining: number | null | undefined = status.data?.remaining;
+    const running = !!task?.running;
+
+    // Follow progress while it runs.
+    useEffect(() => {
+        if (!running) return;
+        const timer = setInterval(() => status.reload(), 2000);
+        return () => clearInterval(timer);
+    }, [running]);
+
+    const start = async () => {
+        setBusy(true);
+        try {
+            await post('/api/maintenance/mask-old-logs');
+            toast('Masking started. You can leave this page.');
+            setConfirming(false);
+            status.reload();
+        } catch (err) {
+            toast((err as Error).message, 'err');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    if (!status.data) return null;
+    if (!running && remaining === 0 && !task) return null;
+    const pctDone = task?.total ? Math.min(100, (task.done / task.total) * 100) : 0;
+
+    return (
+        <Card title="Secrets in logs from before v3">
+            <div class="pad stack">
+                {running ? (
+                    <>
+                        <p>
+                            Masking old logs… <strong>{num(task.done)}</strong> of {num(task.total)}. You can leave this page; it carries on in the background.
+                        </p>
+                        <span class="bar-track"><span class="bar-fill fill-ok" style={{ width: `${pctDone}%` }} /></span>
+                    </>
+                ) : remaining === 0 ? (
+                    <p class="muted">
+                        All logs are masked.{task?.status === 'done' && ` The last run masked ${num(task.done)} logs, ${relative(task.finishedAt)}.`}
+                    </p>
+                ) : (
+                    <>
+                        <p>
+                            {remaining == null ? 'Some logs' : <strong>{num(remaining)} logs</strong>} saved before v3 still contain passwords, tokens and other
+                            secrets exactly as they were sent. Until they are masked, they show unmasked here and in exports.
+                        </p>
+                        {task?.stalled && (
+                            <div class="note note-warn">
+                                The last run stopped at {num(task.done)} of {num(task.total)}, probably because the server restarted. Start it again to
+                                continue; logs already masked are skipped.
+                            </div>
+                        )}
+                        {task?.status === 'failed' && <div class="note note-err">The last run failed: {task.error}</div>}
+                        <div>
+                            <button class="btn btn-danger-ghost" onClick={() => setConfirming(true)}>Mask secrets in old logs…</button>
+                        </div>
+                    </>
+                )}
+            </div>
+            {confirming && (
+                <Modal
+                    title="Mask secrets in old logs"
+                    onClose={() => setConfirming(false)}
+                    footer={
+                        <>
+                            <button class="btn" onClick={() => setConfirming(false)}>Cancel</button>
+                            <button class="btn btn-danger" disabled={busy} onClick={start}>
+                                {busy ? 'Starting…' : remaining ? `Mask ${num(remaining)} logs` : 'Mask old logs'}
+                            </button>
+                        </>
+                    }
+                >
+                    <p>
+                        This permanently replaces passwords, tokens, API keys and other secrets in {remaining ? <strong>{num(remaining)} old logs</strong> : 'old logs'} with{' '}
+                        <code>********</code>, using the same fields as new logs (including your <code>redact</code> settings). Emails and everything else stay as they are.
+                    </p>
+                    <p><strong>This can't be undone.</strong> Export the old logs first if you might need the original values.</p>
+                    <p class="muted small">It runs in the background in small batches with short pauses, so your app keeps responding. You can leave this page.</p>
+                </Modal>
+            )}
         </Card>
     );
 };

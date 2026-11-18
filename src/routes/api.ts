@@ -2,6 +2,7 @@ import express from 'express';
 import {
     getLogs, countLogs, getLogById, getMetrics, getStatusDistribution, getSystemStats, getStatusTrends, getSlowEndpoints,
     getExportFormats, exportLogsHandler, deleteLogsHandler, getSummariesInfo, deleteSummariesHandler,
+    getMaskOldLogs, startMaskOldLogsHandler,
 } from '../controllers/api';
 import { listJobs, getJob, getLogJobs } from '../controllers/jobs';
 import {
@@ -29,6 +30,8 @@ router.get('/export', verifyToken, exportLogsHandler);
 router.post('/logs/delete', verifyToken, requireAdmin, deleteLogsHandler);
 router.get('/summaries', verifyToken, getSummariesInfo);
 router.post('/summaries/delete', verifyToken, requireAdmin, deleteSummariesHandler);
+router.get('/maintenance/mask-old-logs', verifyToken, requireAdmin, getMaskOldLogs);
+router.post('/maintenance/mask-old-logs', verifyToken, requireAdmin, startMaskOldLogsHandler);
 
 // Queued jobs
 router.get('/jobs', verifyToken, listJobs);
