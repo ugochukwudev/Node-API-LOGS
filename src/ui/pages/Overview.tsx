@@ -1,19 +1,18 @@
 import { useMemo, useState } from 'preact/hooks';
-import { api } from '../api';
+import { api, qs } from '../api';
 import { Card, ErrorNote, Link, Segmented, Spinner, StatusBadge, useData } from '../components';
 import { StackedBars } from '../chart';
-import { bytes, duration, ms, num, pct } from '../format';
+import { bytes, duration, ms, num, pct, toLocalInput } from '../format';
 
-type Range = '1h' | '24h' | '7d' | '30d';
+type Preset = '1h' | '24h' | '7d' | '30d';
+type Range = Preset | 'custom';
 const RANGES: { value: Range; label: string }[] = [
     { value: '1h', label: '1 hour' },
     { value: '24h', label: '24 hours' },
     { value: '7d', label: '7 days' },
     { value: '30d', label: '30 days' },
+    { value: 'custom', label: 'Custom' },
 ];
-// Trend buckets: hourly for short ranges, daily otherwise.
-const TREND_WINDOW: Record<Range, string> = { '1h': '1h', '24h': '24h', '7d': '7d', '30d': '1m' };
-const SLOW_WINDOW: Record<Range, string> = { '1h': '1h', '24h': '1d', '7d': '7d', '30d': '1m' };
 
 const Stat = ({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'err' | 'warn' }) => (
     <div class="stat">
@@ -23,19 +22,43 @@ const Stat = ({ label, value, sub, tone }: { label: string; value: string; sub?:
     </div>
 );
 
-const fromFor = (range: Range) => {
+const fromFor = (range: Preset) => {
     const hours = { '1h': 1, '24h': 24, '7d': 168, '30d': 720 }[range];
     return new Date(Date.now() - hours * 3600 * 1000).toISOString();
 };
 
+/** datetime-local inputs work in local time; the API takes ISO. */
+const localToIso = (local: string) => (local ? new Date(local).toISOString() : '');
+
+type Span = { from: string; to?: string };
+
 export const OverviewPage = () => {
     const [range, setRange] = useState<Range>('24h');
-    const metrics = useData(() => api(`/api/metrics?timeRange=${range}`), [range]);
-    const trends = useData(() => api(`/api/status-trends?window=${TREND_WINDOW[range]}`), [range]);
-    const slow = useData(() => api(`/api/slow-endpoints?window=${SLOW_WINDOW[range]}`), [range]);
-    const dist = useData(() => api(`/api/status-dist?from=${encodeURIComponent(fromFor(range))}`), [range]);
+    // Custom dates being edited, and the ones applied to the charts.
+    const [draft, setDraft] = useState({ from: toLocalInput(new Date(Date.now() - 7 * 24 * 3600 * 1000)), to: '' });
+    const [custom, setCustom] = useState<Span | null>(null);
+
+    // Every card uses the same from/to, so the numbers agree with each other.
+    const span = (): Span => (range === 'custom' && custom ? custom : { from: fromFor(range === 'custom' ? '7d' : range) });
+    const key = range === 'custom' ? `custom:${custom?.from}:${custom?.to}` : range;
+    const metrics = useData(() => api(`/api/metrics${qs(span())}`), [key]);
+    const trends = useData(() => api(`/api/status-trends${qs(span())}`), [key]);
+    const slow = useData(() => api(`/api/slow-endpoints${qs(span())}`), [key]);
+    const dist = useData(() => api(`/api/status-dist${qs(span())}`), [key]);
     const system = useData(() => api('/api/system'), []);
-    const jobs = useData(() => api(`/api/jobs?limit=1&from=${encodeURIComponent(fromFor(range))}`), [range]);
+    const jobs = useData(() => api(`/api/jobs${qs({ limit: 1, ...span() })}`), [key]);
+
+    const applyCustom = () => {
+        const from = localToIso(draft.from);
+        if (!from) return;
+        setCustom({ from, to: localToIso(draft.to) || undefined });
+    };
+    const pickRange = (r: Range) => {
+        setRange(r);
+        if (r === 'custom' && !custom) applyCustom();
+    };
+    // Links to Requests carry the same dates.
+    const requestsLink = (extra: Record<string, string | number>) => `/requests${qs({ ...span(), ...extra })}`;
 
     const m = metrics.data;
     const errorRate = m && m.totalRequests ? (m.errorCount / m.totalRequests) * 100 : 0;
@@ -56,8 +79,28 @@ export const OverviewPage = () => {
         <div class="page">
             <div class="page-head">
                 <h1>Overview</h1>
-                <Segmented label="Time range" value={range} options={RANGES} onChange={setRange} />
+                <Segmented label="Time range" value={range} options={RANGES} onChange={pickRange} />
             </div>
+            {range === 'custom' && (
+                <form
+                    class="filter-row card custom-range"
+                    onSubmit={e => {
+                        e.preventDefault();
+                        applyCustom();
+                    }}
+                >
+                    <label class="inline-field">
+                        From
+                        <input class="input" type="datetime-local" required value={draft.from} onInput={e => setDraft(d => ({ ...d, from: (e.target as HTMLInputElement).value }))} />
+                    </label>
+                    <label class="inline-field">
+                        To
+                        <input class="input" type="datetime-local" value={draft.to} onInput={e => setDraft(d => ({ ...d, to: (e.target as HTMLInputElement).value }))} />
+                    </label>
+                    <button class="btn btn-primary btn-sm">Apply</button>
+                    <span class="muted small">Leave To empty for "now".</span>
+                </form>
+            )}
             <ErrorNote error={metrics.error} />
 
             <div class="stats">
@@ -76,7 +119,7 @@ export const OverviewPage = () => {
                 {trends.loading && !trends.data ? (
                     <div class="chart-placeholder"><Spinner /></div>
                 ) : trends.data ? (
-                    <StackedBars labels={trends.data.labels} series={series} hourly={TREND_WINDOW[range].endsWith('h')} />
+                    <StackedBars labels={trends.data.labels} series={series} hourly={!!trends.data.hourly} />
                 ) : (
                     <ErrorNote error={trends.error} />
                 )}
@@ -90,7 +133,7 @@ export const OverviewPage = () => {
                             <tbody>
                                 {slow.data.slowEndpoints.map((s: any) => (
                                     <tr key={s._id}>
-                                        <td class="mono truncate"><Link to={`/requests?endpoint=${encodeURIComponent(s._id)}`}>{s._id}</Link></td>
+                                        <td class="mono truncate"><Link to={requestsLink({ endpoint: s._id })}>{s._id}</Link></td>
                                         <td class="num">{ms(s.avgTime)}</td>
                                         <td class="num">{num(s.count)}</td>
                                     </tr>
@@ -107,7 +150,7 @@ export const OverviewPage = () => {
                         <ul class="bars">
                             {dist.data.distribution.map((d: any) => (
                                 <li key={d._id}>
-                                    <Link to={`/requests?status=${d._id}`} class="bar-label"><StatusBadge status={d._id} /></Link>
+                                    <Link to={requestsLink({ status: d._id })} class="bar-label"><StatusBadge status={d._id} /></Link>
                                     <span class="bar-track"><span class={`bar-fill fill-${d._id >= 500 ? 'err' : d._id >= 400 ? 'warn' : d._id >= 300 ? 'info' : 'ok'}`} style={{ width: `${Math.max(1, (d.count / distTotal) * 100)}%` }} /></span>
                                     <span class="num">{num(d.count)}</span>
                                 </li>
