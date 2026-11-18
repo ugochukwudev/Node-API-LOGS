@@ -16,6 +16,8 @@ export const createIndexes = async () => {
         // Create indexes one by one to handle conflicts gracefully
         const indexConfigs: IndexConfig[] = [
             { key: { date: -1 }, name: 'date_desc' },
+            // The requests list pages newest-first by date, then id
+            { key: { date: -1, _id: -1 }, name: 'date_desc_id_desc' },
             { key: { date: -1, status: 1 }, name: 'date_desc_status_asc' },
             { key: { endpoint: 1, date: -1 }, name: 'endpoint_asc_date_desc' },
             { key: { status: 1, date: -1 }, name: 'status_asc_date_desc' },

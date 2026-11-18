@@ -1,6 +1,6 @@
 import express from 'express';
 import {
-    getLogs, getLogById, getMetrics, getStatusDistribution, getSystemStats, getStatusTrends, getSlowEndpoints,
+    getLogs, countLogs, getLogById, getMetrics, getStatusDistribution, getSystemStats, getStatusTrends, getSlowEndpoints,
     getExportFormats, exportLogsHandler, deleteLogsHandler, getSummariesInfo, deleteSummariesHandler,
 } from '../controllers/api';
 import { listJobs, getJob, getLogJobs } from '../controllers/jobs';
@@ -14,6 +14,7 @@ const router = express.Router();
 router.use(express.json({ limit: '100kb' }));
 
 router.get('/logs', verifyToken, getLogs);
+router.get('/logs/count', verifyToken, countLogs);
 router.get('/logs/:id', verifyToken, getLogById);
 router.get('/logs/:id/jobs', verifyToken, getLogJobs);
 router.get('/metrics', verifyToken, getMetrics);

@@ -1,12 +1,12 @@
 import { Request, Response } from "express";
+import { Types } from "mongoose";
 import ApiLog from "../models/apilogs.model";
 import LogSummary from "../models/logsummary.model";
 import os from "os";
 import {
 	buildDateFilter,
 	buildDateLabels,
-	estimateTotalCount,
-	getPaginationLimits,
+	buildRangeLabels,
 	getStartDateFromTimeRange,
 	getStartDateFromWindow,
 	TIME_WINDOWS,
@@ -43,50 +43,85 @@ const handleSearchError = (error: unknown, res: Response, context: string) => {
 	if (!handleTimeoutError(error, res)) handleError(error, res, context);
 };
 
+const LIST_FIELDS = { method: 1, endpoint: 1, status: 1, date: 1, responseTime: 1, ip: 1, _id: 1 };
+const PAGE_SIZE = 50;
+
+/** A position in the list: the date and id of a row, as `<ISO date>_<id>`. */
+const toCursor = (log: { date: Date; _id: unknown }) => `${new Date(log.date).toISOString()}_${String(log._id)}`;
+
+const parseCursor = (value: unknown) => {
+	if (typeof value !== "string") return null;
+	const cut = value.lastIndexOf("_");
+	const date = new Date(value.slice(0, cut));
+	const id = value.slice(cut + 1);
+	if (cut < 0 || isNaN(date.getTime()) || !Types.ObjectId.isValid(id)) return null;
+	return { date, id: new Types.ObjectId(id) };
+};
+
+/**
+ * Newest first, 50 at a time. `before` (older) and `after` (newer) take a row's
+ * cursor, so paging stays fast at any depth and has no page limit.
+ */
 export const getLogs = async (req: Request, res: Response) => {
-	const { page, limit } = req.query;
+	const limit = Math.min(Math.max(Number(req.query.limit) || PAGE_SIZE, 1), PAGE_SIZE);
+	const before = parseCursor(req.query.before);
+	const after = before ? null : parseCursor(req.query.after);
 
 	try {
 		const { filter, usesText } = await buildLogQuery(searchParamsFrom(req.query));
-		const { maxLimit, maxPage } = getPaginationLimits(page, limit);
+		const cursor = before || after;
+		const op = before ? "$lt" : "$gt";
+		const position = cursor
+			? { $or: [{ date: { [op]: cursor.date } }, { date: cursor.date, _id: { [op]: cursor.id } }] }
+			: null;
+		const dir = after ? 1 : -1;
 
-		const logs = await ApiLog.find(filter, {
-			method: 1,
-			endpoint: 1,
-			status: 1,
-			date: 1,
-			responseTime: 1,
-			ip: 1,
-			_id: 1,
-		})
-			.lean()
-			.skip((maxPage - 1) * maxLimit)
-			.limit(maxLimit)
-			.sort({ date: -1 })
-			.maxTimeMS(10000);
+		const rows = await ApiLog.find(position ? { $and: [filter, position] } : filter, LIST_FIELDS)
+			.sort({ date: dir, _id: dir })
+			.limit(limit + 1)
+			.maxTimeMS(10000)
+			.lean();
+		const more = rows.length > limit;
+		const logs = rows.slice(0, limit);
+		if (after) logs.reverse();
 
 		// Exact counts are skipped for text searches, which can't use an index.
-		let total: number;
-		let estimated = false;
-		if (usesText) {
-			total = estimateTotalCount(logs.length, maxLimit, maxPage);
-			estimated = true;
-		} else {
+		let total: number | null = null;
+		if (!usesText) {
 			try {
 				total = await ApiLog.countDocuments(filter).maxTimeMS(8000);
 			} catch (countError: any) {
-				if (countError.code === 50 || countError.codeName === "MaxTimeMSExpired") {
-					total = estimateTotalCount(logs.length, maxLimit, maxPage);
-					estimated = true;
-				} else {
-					throw countError;
-				}
+				if (countError.code !== 50 && countError.codeName !== "MaxTimeMSExpired") throw countError;
 			}
 		}
 
-		res.json({ logs, total, estimated });
+		const hasOlder = after ? true : more;
+		const hasNewer = before ? true : after ? more : false;
+		res.json({
+			logs,
+			total,
+			estimated: total === null,
+			older: hasOlder && logs.length ? toCursor(logs[logs.length - 1]) : null,
+			newer: hasNewer && logs.length ? toCursor(logs[0]) : null,
+		});
 	} catch (error) {
 		handleSearchError(error, res, "getLogs");
+	}
+};
+
+/** How many logs match, e.g. before deleting them. `null` when counting takes too long. */
+export const countLogs = async (req: Request, res: Response) => {
+	try {
+		const { filter } = await buildLogQuery(searchParamsFrom(req.query));
+		const count = await ApiLog.countDocuments(filter)
+			.maxTimeMS(20000)
+			.catch((err: any) => {
+				if (err.code === 50 || err.codeName === "MaxTimeMSExpired") return null;
+				throw err;
+			});
+		res.json({ count });
+	} catch (error) {
+		handleSearchError(error, res, "countLogs");
 	}
 };
 
@@ -102,14 +137,25 @@ export const getLogById = async (req: Request, res: Response) => {
 	}
 };
 
+/** A custom chart range from ISO `from` (and optional `to`); null when not given. */
+const customRange = (query: Request["query"]) => {
+	const date = (key: string) => {
+		const value = query[key];
+		return typeof value === "string" && !isNaN(Date.parse(value)) ? new Date(value) : undefined;
+	};
+	const from = date("from");
+	return from ? { from, to: date("to") } : null;
+};
+
 // All chart endpoints read logs AND the hourly summaries kept from deleted logs.
+// Each takes `from`/`to` for a custom range, or its older preset parameter.
 export const getMetrics = async (req: Request, res: Response) => {
 	try {
-		const timeRange = (req.query.timeRange as string) || "24h";
-		const startDate = getStartDateFromTimeRange(timeRange);
+		const custom = customRange(req.query);
+		const startDate = custom?.from ?? getStartDateFromTimeRange((req.query.timeRange as string) || "24h");
 
 		const [result] = await ApiLog.aggregate([
-			...statsSource(startDate),
+			...statsSource(startDate, custom?.to),
 			{
 				$facet: {
 					totals: [
@@ -149,13 +195,11 @@ export const getMetrics = async (req: Request, res: Response) => {
 
 export const getStatusDistribution = async (req: Request, res: Response) => {
 	try {
-		const from = typeof req.query.from === "string" && !isNaN(Date.parse(req.query.from))
-			? new Date(req.query.from)
-			: getStartDateFromWindow("7d");
+		const custom = customRange(req.query);
 		const endpoint = typeof req.query.endpoint === "string" ? req.query.endpoint.trim() : "";
 
 		const distribution = await ApiLog.aggregate([
-			...statsSource(from),
+			...statsSource(custom?.from ?? getStartDateFromWindow("7d"), custom?.to),
 			...(endpoint ? [{ $match: { endpoint: { $regex: escapeRegex(endpoint), $options: "i" } } }] : []),
 			{ $group: { _id: "$status", count: { $sum: "$n" } } },
 			{ $sort: { _id: 1 } },
@@ -197,13 +241,25 @@ export const getSystemStats = async (req: Request, res: Response) => {
 
 export const getStatusTrends = async (req: Request, res: Response) => {
 	try {
-		const win = (req.query.window as string) || "7d";
-		const diff = TIME_WINDOWS[win as keyof typeof TIME_WINDOWS] ?? TIME_WINDOWS["7d"];
-		const start = getStartDateFromWindow(win, "7d");
-		const hourly = win.endsWith("h");
+		const custom = customRange(req.query);
+		let start: Date;
+		let hourly: boolean;
+		let labels: string[];
+		if (custom) {
+			// Hourly bars for up to 3 days, daily beyond that.
+			start = custom.from;
+			const end = custom.to ?? new Date();
+			hourly = end.getTime() - start.getTime() <= 3 * TIME_WINDOWS["24h"];
+			labels = buildRangeLabels(start, end, hourly);
+		} else {
+			const win = (req.query.window as string) || "7d";
+			start = getStartDateFromWindow(win, "7d");
+			hourly = win.endsWith("h");
+			labels = buildDateLabels(win, TIME_WINDOWS[win as keyof typeof TIME_WINDOWS] ?? TIME_WINDOWS["7d"]);
+		}
 
 		const result = await ApiLog.aggregate([
-			...statsSource(start),
+			...statsSource(start, custom?.to),
 			{
 				$group: {
 					_id: {
@@ -223,7 +279,6 @@ export const getStatusTrends = async (req: Request, res: Response) => {
 			.option({ maxTimeMS: 5000 })
 			.allowDiskUse(true);
 
-		const labels = buildDateLabels(win, diff);
 		const series = {
 			success: {} as Record<string, number>,
 			client: {} as Record<string, number>,
@@ -241,6 +296,7 @@ export const getStatusTrends = async (req: Request, res: Response) => {
 
 		res.json({
 			labels,
+			hourly,
 			success: labels.map((d) => series.success[d]),
 			client: labels.map((d) => series.client[d]),
 			server: labels.map((d) => series.server[d]),
@@ -252,11 +308,11 @@ export const getStatusTrends = async (req: Request, res: Response) => {
 
 export const getSlowEndpoints = async (req: Request, res: Response) => {
 	try {
-		const win = (req.query.window as string) || "1d";
-		const start = getStartDateFromWindow(win, "1d");
+		const custom = customRange(req.query);
+		const start = custom?.from ?? getStartDateFromWindow((req.query.window as string) || "1d", "1d");
 
 		const slowEndpoints = await ApiLog.aggregate([
-			...statsSource(start),
+			...statsSource(start, custom?.to),
 			{ $group: { _id: "$endpoint", totalTime: { $sum: "$t" }, count: { $sum: "$n" } } },
 			{ $project: { avgTime: { $divide: ["$totalTime", "$count"] }, count: 1 } },
 			{ $sort: { avgTime: -1 } },
@@ -307,16 +363,18 @@ export const exportLogsHandler = async (req: Request, res: Response) => {
 	}
 };
 
-/** Admin: delete logs matching the filters (summaries are kept). Requires a `to` date or explicit filters. */
+/**
+ * Admin: delete logs matching the filters (summaries are kept). The dates must be
+ * explicit (a range, or from/to) or `all: true`, so nothing is deleted by a default.
+ */
 export const deleteLogsHandler = async (req: Request, res: Response) => {
 	try {
 		const params = parseSearchParams(req.body || {});
-		const hasFilter = Object.keys(params).length > 0;
-		if (!hasFilter && req.body?.all !== true) {
-			return res.status(400).json({ message: "Choose what to delete (for example a date range), or send all: true" });
+		const hasDates = !!(params.range || params.from || params.to);
+		if (!hasDates && req.body?.all !== true) {
+			return res.status(400).json({ message: "Choose a date range to delete from (for example range: all), or send all: true" });
 		}
-		// Deleting has no implicit 30-day window: from defaults to the beginning.
-		const { filter } = await buildLogQuery({ from: new Date(0).toISOString(), ...params });
+		const { filter } = await buildLogQuery(hasDates ? params : { ...params, range: "all" });
 		const result = await deleteLogs(filter);
 		res.json(result);
 	} catch (error) {

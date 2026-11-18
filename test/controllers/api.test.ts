@@ -69,21 +69,6 @@ describe("API Controllers", () => {
 			}
 		});
 
-		it("should handle pagination", async () => {
-			await createTestLogs(25);
-			const req = createMockRequest({
-				query: { page: "2", limit: "10" },
-			}) as Request;
-			const res = createMockResponse() as Response;
-
-			await getLogs(req, res);
-
-			const data = getResponseData(res);
-			if (data && data.logs) {
-				expect(data.logs.length).toBeLessThanOrEqual(10);
-			}
-		});
-
 		it("should return an estimated total for text searches", async () => {
 			await createTestLogs(5);
 			const req = createMockRequest({

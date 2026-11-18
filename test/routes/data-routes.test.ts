@@ -42,10 +42,12 @@ describe("data routes", () => {
 	it("only lets admins delete, and never without a filter by accident", async () => {
 		await request(app).post("/logs/api/logs/delete").set("Cookie", session("dev")).send({ status: "5xx" }).expect(403);
 		await request(app).post("/logs/api/logs/delete").set("Cookie", session("admin")).send({}).expect(400);
+		// Filters alone aren't enough: the dates must be chosen too.
+		await request(app).post("/logs/api/logs/delete").set("Cookie", session("admin")).send({ status: "5xx" }).expect(400);
 		const res = await request(app)
 			.post("/logs/api/logs/delete")
 			.set("Cookie", session("admin"))
-			.send({ status: "5xx" })
+			.send({ status: "5xx", range: "all" })
 			.expect(200);
 		expect(res.body.deletedLogs).toBe(1);
 		expect(await ApiLog.countDocuments({})).toBe(1);
