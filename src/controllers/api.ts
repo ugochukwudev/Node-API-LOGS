@@ -363,6 +363,8 @@ export const exportLogsHandler = async (req: Request, res: Response) => {
 		}
 		res.setHeader("Content-Type", EXPORT_CONTENT_TYPES[format]);
 		res.setHeader("Content-Disposition", `attachment; filename="${exportFileName(format)}"`);
+		// Start the download now: browsers show nothing until headers arrive, and big exports take a while.
+		res.flushHeaders();
 		await exportLogs(format, filter, res);
 		res.end();
 	} catch (error) {

@@ -23,6 +23,18 @@ export const MAX_XLSX_ROWS = 100000;
 /** Top-level JSON fields turned into their own spreadsheet columns, per body. */
 const MAX_FLAT_COLUMNS = 50;
 const BATCH = 500;
+/**
+ * Spreadsheet columns for JSON fields come from the first rows only, so the
+ * download starts at once instead of after reading every log twice. Fields
+ * seen only later still appear in the full request_body / response_body columns.
+ */
+export const COLUMN_SAMPLE_ROWS = 2000;
+
+/** An ISO date, or '' for a missing or broken one (some old logs), instead of throwing mid-export. */
+const isoDate = (value: unknown) => {
+    const d = new Date(value as any);
+    return isNaN(d.getTime()) ? '' : d.toISOString();
+};
 
 export interface ExportRow {
     id: string;
@@ -53,7 +65,7 @@ export async function* iterateLogs(filter: Record<string, unknown>, limit?: numb
         for (const l of batch) {
             yield {
                 id: String(l._id),
-                date: new Date(l.date).toISOString(),
+                date: isoDate(l.date),
                 method: l.method,
                 endpoint: l.endpoint,
                 status: l.status,
@@ -62,7 +74,7 @@ export async function* iterateLogs(filter: Record<string, unknown>, limit?: numb
                 requestBody: resolve(l.requestBodyRef, l.requestBody),
                 responseBody: resolve(l.responseBodyRef, l.responseBody),
                 headers: resolve(l.headersRef, l.headers),
-                sessionLogs: l.sessionLogs || [],
+                sessionLogs: Array.isArray(l.sessionLogs) ? l.sessionLogs.map(String) : [],
             } as ExportRow;
         }
         batch = [];
@@ -87,7 +99,7 @@ const BASE_COLUMNS = ['id', 'date', 'method', 'endpoint', 'status', 'response_ti
 const BODY_COLUMNS = ['request_body', 'response_body', 'headers', 'console_logs'];
 
 /** Spreadsheet columns: fixed ones, then `request.<field>` / `response.<field>` for top-level JSON fields. */
-const discoverColumns = async (filter: Record<string, unknown>, limit?: number) => {
+const discoverColumns = async (filter: Record<string, unknown>, limit = COLUMN_SAMPLE_ROWS) => {
     const req = new Set<string>();
     const res = new Set<string>();
     for await (const row of iterateLogs(filter, limit)) {
@@ -140,7 +152,7 @@ const exportCsv = async (filter: Record<string, unknown>, out: Writable) => {
 };
 
 const exportXlsx = async (filter: Record<string, unknown>, out: Writable) => {
-    const cols = await discoverColumns(filter, MAX_XLSX_ROWS);
+    const cols = await discoverColumns(filter);
     const rows: Cell[][] = [];
     for await (const row of iterateLogs(filter, MAX_XLSX_ROWS)) rows.push(spreadsheetRow(row, cols));
     if (rows.length >= MAX_XLSX_ROWS && (await ApiLog.find(filter, { _id: 1 }).skip(MAX_XLSX_ROWS).limit(1).lean()).length) {

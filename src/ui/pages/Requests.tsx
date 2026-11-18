@@ -139,7 +139,17 @@ export const RequestsPage = ({ me, query }: { me: Me; query: URLSearchParams }) 
                         <div class="menu-list" role="menu">
                             {(formats.data?.formats || [{ format: 'csv', available: true }, { format: 'xlsx', available: true }, { format: 'jsonl', available: true }]).map((f: any) =>
                                 f.available ? (
-                                    <a key={f.format} role="menuitem" href={exportHref(f.format)} download>
+                                    <a
+                                        key={f.format}
+                                        role="menuitem"
+                                        href={exportHref(f.format)}
+                                        download
+                                        onClick={e => {
+                                            (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
+                                            const n = list.data && !list.data.estimated ? `${num(list.data.total)} requests` : 'the matching requests';
+                                            toast(`Exporting ${n}. The file appears in your browser's downloads; large exports can take a few minutes.`);
+                                        }}
+                                    >
                                         {{ csv: 'CSV (Excel, Sheets)', xlsx: 'Excel (.xlsx)', sqlite: 'SQLite database', jsonl: 'JSON Lines' }[f.format as string] || f.format}
                                     </a>
                                 ) : (

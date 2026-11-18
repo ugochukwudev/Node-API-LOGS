@@ -6,6 +6,7 @@ import { PassThrough } from "stream";
 import { exportLogs, ExportFormat, loadSqlite } from "../../src/core/export";
 import { crc32, XLSX_MAX_CELL_CHARS } from "../../src/core/xlsx";
 import { writeLogs } from "../helpers/write-logs";
+import ApiLog from "../../src/models/apilogs.model";
 
 const collect = async (format: ExportFormat, filter: Record<string, unknown> = {}) => {
 	const out = new PassThrough();
@@ -112,5 +113,13 @@ describe("export", () => {
 			db.close();
 			fs.rmSync(file, { force: true });
 		}
+	});
+	it("keeps going past old logs with a broken date or odd console output", async () => {
+		await writeLogs([{ endpoint: "/api/fine", status: 200 }]);
+		await ApiLog.collection.insertOne({ method: "GET", endpoint: "/api/old", status: 200, date: "not a date", sessionLogs: "oops" } as any);
+		const lines = (await collect("jsonl")).toString().trim().split("\n").map((l) => JSON.parse(l));
+		expect(lines.map((l) => l.endpoint)).toEqual(expect.arrayContaining(["/api/fine", "/api/old"]));
+		expect(lines.find((l) => l.endpoint === "/api/old")).toMatchObject({ date: "", sessionLogs: [] });
+		expect((await collect("csv")).toString()).toContain("/api/old");
 	});
 });
