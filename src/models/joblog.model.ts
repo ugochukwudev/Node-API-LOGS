@@ -20,6 +20,12 @@ export interface IJobLog {
     sessionLogs: string[];
     /** The request that queued this job, when it was queued during one. */
     requestLogId: mongoose.Types.ObjectId | null;
+    /**
+     * `library|queue|jobId` while the record is unfinished, unique: the queue
+     * side and the worker side can't both create a record for the same job.
+     * Removed once it completes, so a repeating job gets a new record per run.
+     */
+    openKey?: string;
 }
 
 const JobLogSchema = new Schema<IJobLog>({
@@ -38,12 +44,14 @@ const JobLogSchema = new Schema<IJobLog>({
     duration: { type: Number, default: null },
     sessionLogs: { type: [String], default: [] },
     requestLogId: { type: Schema.Types.ObjectId, default: null },
+    openKey: { type: String },
 }, { versionKey: false });
 
 JobLogSchema.index({ library: 1, queue: 1, jobId: 1, queuedAt: -1 });
 JobLogSchema.index({ queuedAt: -1 });
 JobLogSchema.index({ status: 1, queuedAt: -1 });
 JobLogSchema.index({ requestLogId: 1 });
+JobLogSchema.index({ openKey: 1 }, { unique: true, sparse: true });
 
 const JobLog = mongoose.model<IJobLog>('ApiJobLog', JobLogSchema);
 
