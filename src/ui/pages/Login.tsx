@@ -4,8 +4,60 @@ import { CopyButton, ErrorNote, Field, Spinner } from '../components';
 
 type Step = 'credentials' | 'enroll' | 'verify' | 'backup';
 
+// Made-up traffic for the animated backdrop behind the sign-in card.
+const ROUTES = [
+    ['GET', '/api/orders'], ['POST', '/api/orders'], ['GET', '/api/users/me'], ['POST', '/auth/login'],
+    ['POST', '/webhooks/stripe'], ['GET', '/api/products?page=2'], ['PATCH', '/api/cart/items/42'],
+    ['POST', '/api/payments'], ['DELETE', '/api/sessions/current'], ['GET', '/api/search?q=shoes'],
+    ['PUT', '/api/settings'], ['POST', '/webhooks/paystack'], ['GET', '/api/invoices/8812'],
+];
+const JOBS = ['email.send', 'invoice.generate', 'webhook.retry', 'report.daily', 'image.resize'];
+const STATUSES = [...Array(14).fill(200), 200, 201, 201, 201, 204, 304, 304, 401, 404, 404, 422, 500];
+
+const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+
+const streamRows = (count: number) => {
+    let t = Date.now() - count * 1500;
+    return Array.from({ length: count }, () => {
+        t += 300 + Math.random() * 2400;
+        const time = new Date(t).toTimeString().slice(0, 8);
+        if (Math.random() < 0.15) {
+            const failed = Math.random() < 0.08;
+            return { time, method: 'JOB', url: pick(JOBS), status: failed ? 'failed' : 'done', tone: failed ? 5 : 2, ms: 40 + Math.floor(Math.random() * 900) };
+        }
+        const [method, url] = pick(ROUTES);
+        const status = pick(STATUSES);
+        return { time, method, url, status: String(status), tone: Math.floor(status / 100), ms: status >= 500 ? 900 + Math.floor(Math.random() * 4000) : 4 + Math.floor(Math.random() * 180) };
+    });
+};
+
+// Three columns, each a list rendered twice so the upward scroll loops seamlessly.
+// 64 rows keep each half taller than tall screens, so no gap shows at the bottom.
+const STREAMS = [150, 200, 175].map(seconds => ({ seconds, delay: -Math.random() * seconds, rows: streamRows(64) }));
+
+const Backdrop = () => (
+    <div class="auth-backdrop" aria-hidden="true">
+        {STREAMS.map((s, i) => (
+            <div class="stream" key={i}>
+                <div class="stream-track" style={{ animationDuration: `${s.seconds}s`, animationDelay: `${s.delay}s` }}>
+                    {[...s.rows, ...s.rows].map((r, j) => (
+                        <div class="stream-row" key={j}>
+                            <span class="stream-time">{r.time}</span>
+                            <span class="stream-method">{r.method}</span>
+                            <span class="stream-url">{r.url}</span>
+                            <span class={`stream-status tone-${r.tone}`}>{r.status}</span>
+                            <span class="stream-ms">{r.ms}ms</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        ))}
+    </div>
+);
+
 const AuthCard = ({ title, subtitle, children }: { title: string; subtitle?: string; children: preact.ComponentChildren }) => (
     <div class="auth-screen">
+        <Backdrop />
         <div class="auth-card">
             <div class="auth-brand">
                 <span class="brand-mark" aria-hidden="true">
