@@ -19,6 +19,8 @@ export interface RawLogEntry {
     ip: string;
     date: Date;
     sessionLogs: string[];
+    /** Rough size held in memory (request content-length + captured response), for the buffer budget. */
+    approxBytes?: number;
 }
 
 export interface LogWriterOptions {
@@ -31,6 +33,10 @@ export interface LogWriterOptions {
     maxBatch?: number;
     /** Hard cap on logs held in memory while the database is slow or down. */
     maxBuffer?: number;
+    /** Hard cap on the bytes those logs hold. Default 64 MB. */
+    maxBufferBytes?: number;
+    /** Largest request body kept, in bytes; bigger ones are cut. Default 1 MB. */
+    maxBodyBytes?: number;
     /** Whether the logs database is reachable right now. */
     isConnected?: () => boolean;
 }
@@ -57,6 +63,9 @@ export class LogWriter {
     readonly flushIntervalMs: number;
     readonly maxBatch: number;
     readonly maxBuffer: number;
+    readonly maxBufferBytes: number;
+    maxBodyBytes: number;
+    private bufferedBytes = 0;
     private readonly isConnected: () => boolean;
 
     constructor({
@@ -65,6 +74,8 @@ export class LogWriter {
         flushIntervalMs = 1000,
         maxBatch = 100,
         maxBuffer = 5000,
+        maxBufferBytes = 64 * 1024 * 1024,
+        maxBodyBytes = 1024 * 1024,
         isConnected = () => mongoose.connection.readyState === 1,
     }: LogWriterOptions) {
         this.redactor = redactor;
@@ -73,13 +84,17 @@ export class LogWriter {
         this.flushIntervalMs = flushIntervalMs;
         this.maxBatch = maxBatch;
         this.maxBuffer = maxBuffer;
+        this.maxBufferBytes = maxBufferBytes;
+        this.maxBodyBytes = maxBodyBytes;
     }
 
     enqueue(entry: RawLogEntry) {
-        if (this.buffer.length >= this.maxBuffer) {
+        const bytes = entry.approxBytes || 0;
+        if (this.buffer.length >= this.maxBuffer || this.bufferedBytes + bytes > this.maxBufferBytes) {
             this.drop(1, 'in-memory log buffer is full (database too slow?)');
             return;
         }
+        this.bufferedBytes += bytes;
         this.buffer.push(entry);
         if (this.buffer.length >= this.maxBatch) {
             runOutsideCapture(() => setImmediate(() => void this.flush()));
@@ -129,15 +144,21 @@ export class LogWriter {
     private async writeBatch() {
         if (!this.buffer.length) return;
         const batch = this.buffer.splice(0);
+        this.bufferedBytes = 0;
         if (!this.isConnected()) {
             this.drop(batch.length, 'logs database is not connected');
             return;
         }
         try {
             const blobs = new Map<string, PreparedBlob>();
-            const ref = (value: unknown) => {
-                const blob = prepareBlob(value);
+            const ref = (value: unknown, limit = Infinity) => {
+                let blob = prepareBlob(value);
                 if (!blob) return null;
+                // MongoDB refuses documents over 16 MB; a huge request body is cut instead of losing the log.
+                if (blob.size > limit) {
+                    const json = typeof value === 'string' ? value : JSON.stringify(value);
+                    blob = prepareBlob(`${json.slice(0, limit)}\n[TRUNCATED] request body over ${limit} bytes`)!;
+                }
                 blobs.set(blob.hash, blob);
                 return blob.hash;
             };
@@ -151,7 +172,7 @@ export class LogWriter {
                     responseTime: e.responseTime,
                     // Per-route rules first (keep nothing / only some fields), then masking.
                     // Masking runs before hashing, so real secrets are never stored or fingerprinted.
-                    requestBodyRef: ref(this.redactor.body(keepBody(rule?.request, e.requestBody))),
+                    requestBodyRef: ref(this.redactor.body(keepBody(rule?.request, e.requestBody)), this.maxBodyBytes),
                     responseBodyRef: ref(this.redactor.body(keepBody(rule?.response, e.responseBody))),
                     headersRef: ref(this.redactor.headers(e.headers)),
                     ip: e.ip,

@@ -34,7 +34,7 @@ export interface LoggerOptions {
     specifics?: RoutePattern[];
     /** Extra fields to mask, or default fields to stop masking. */
     redact?: RedactOptions;
-    /** Largest response body kept per request, in bytes. Default 1 MB. */
+    /** Largest request or response body kept per request, in bytes. Default 1 MB. */
     maxBodyBytes?: number;
     /**
      * Keep less of the bodies on sensitive routes. First matching rule wins.

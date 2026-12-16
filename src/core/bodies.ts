@@ -25,7 +25,7 @@ const isEmpty = (value: unknown) =>
 const pick = (value: unknown, path: string[]): unknown => {
     if (!path.length) return value;
     if (Array.isArray(value)) return value.map(v => pick(v, path));
-    if (!isPlainObject(value) || !(path[0] in value)) return undefined;
+    if (!isPlainObject(value) || !Object.prototype.hasOwnProperty.call(value, path[0])) return undefined;
     return pick(value[path[0]], path.slice(1));
 };
 

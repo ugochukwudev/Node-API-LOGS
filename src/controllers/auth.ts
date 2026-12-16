@@ -13,6 +13,7 @@ import { clearAuthCookies, issuePending, issueSession } from '../middleware/auth
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 15 * 60 * 1000;
 const MIN_PASSWORD_LENGTH = 8;
+const DUMMY_HASH = bcrypt.hashSync('node-api-logs-timing', 10);
 const BACKUP_CODE_COUNT = 10;
 
 type UserDoc = InstanceType<typeof User>;
@@ -64,8 +65,10 @@ export const loginUser = async (req: Request, res: Response) => {
 
     try {
         const user = await User.findOne({ email });
-        // Same message whether the email or the password is wrong.
+        // Same message whether the email or the password is wrong, and about the same time:
+        // compare against a dummy hash so a missing account doesn't answer faster.
         if (!user || !user.password) {
+            await bcrypt.compare(password, DUMMY_HASH);
             await failedStep(req, 'password', email || null, user?._id);
             return res.status(400).json({ message: 'Invalid email or password' });
         }

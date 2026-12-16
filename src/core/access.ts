@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import { Access, AuthLimit } from '../models/access.model';
 import User from '../models/user.model';
+import net from 'net';
 import { clientIp, forwardedChain } from './client-ip';
 import { internalWarn, runOutsideCapture } from './capture';
 
@@ -51,7 +52,7 @@ export const recordAccess = (req: Request, entry: AccessEntry) => {
                 ok: entry.ok ?? true,
                 status: entry.status ?? null,
                 userId: entry.userId ?? req.user?.id ?? null,
-                email: entry.email ?? (await emailOf(req)),
+                email: (entry.email ?? (await emailOf(req)))?.slice(0, 200) ?? null,
                 role: req.user?.role ?? null,
                 ip: clientIp(req),
                 forwardedFor: forwardedChain(req),
@@ -85,7 +86,31 @@ export const queryDetails = (req: Request) => ({ ...(req.query as Record<string,
 export const IP_MAX_FAILURES = 20;
 export const IP_WINDOW_MS = 15 * 60 * 1000;
 
-const ipKey = (req: Request) => `ip:${clientIp(req)}`;
+/**
+ * IPv6 users usually get a whole /64, so an address there is counted with its
+ * /64: rotating through it doesn't reset the limit.
+ */
+export const limitKey = (ip: string) => {
+    if (!net.isIPv6(ip)) return `ip:${ip}`;
+    const [head, tail = ''] = ip.split('::');
+    const left = head ? head.split(':') : [];
+    const right = tail ? tail.split(':') : [];
+    const groups = ip.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
+    return `ip6:${groups.slice(0, 4).map(g => parseInt(g || '0', 16).toString(16)).join(':')}::/64`;
+};
+
+const ipKey = (req: Request) => limitKey(clientIp(req));
+
+// A blocked IP can keep knocking; note it in the access log once a minute, not per request.
+const blockedNoted = new Map<string, number>();
+const noteBlocked = (req: Request) => {
+    const key = ipKey(req);
+    const now = Date.now();
+    if ((blockedNoted.get(key) || 0) > now - 60_000) return;
+    if (blockedNoted.size > 10_000) blockedNoted.clear();
+    blockedNoted.set(key, now);
+    recordAccess(req, { action: 'sign-in-blocked', ok: false, status: 429, details: { step: req.path } });
+};
 
 /** Minutes until this IP may try again, or 0. */
 export const ipBlockedMinutes = async (req: Request) => {
@@ -110,7 +135,7 @@ export const limitByIp = async (req: Request, res: Response, next: NextFunction)
     try {
         const minutes = await ipBlockedMinutes(req);
         if (minutes) {
-            recordAccess(req, { action: 'sign-in-blocked', ok: false, status: 429, details: { step: req.path } });
+            noteBlocked(req);
             return res.status(429).json({ message: `Too many failed attempts from your network. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.` });
         }
     } catch (err) {

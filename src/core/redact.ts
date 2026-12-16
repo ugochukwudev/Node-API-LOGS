@@ -116,8 +116,11 @@ export const createFieldMatcher = ({ add = [], remove = [] }: RedactOptions = {}
                 }
             }
         }
-        if (cache.size >= CACHE_LIMIT) cache.clear();
-        cache.set(key, hit);
+        // Field names come from request bodies: only short ones are remembered.
+        if (key.length <= 64) {
+            if (cache.size >= CACHE_LIMIT) cache.clear();
+            cache.set(key, hit);
+        }
         return hit;
     };
 
@@ -131,10 +134,12 @@ export const createFieldMatcher = ({ add = [], remove = [] }: RedactOptions = {}
 };
 
 // Console text: `password=abc`, `"token": "abc"`, `{ pin: '1234' }`.
-const KEY_VALUE = /(["'`]?)([A-Za-z_$][\w$.-]{0,63})\1(\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&{}[\]()'"`]+)/g;
-const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)([^\s@/]+)@/gi;
-const AUTH_SCHEME = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g;
-const JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
+// Every repeat is bounded, so a hostile line can't make masking slow (lines are also capped at 16 KB).
+// A quoted value may be cut off by that cap; it is still masked.
+const KEY_VALUE = /(?<![\w$.-])(["'`]?)([A-Za-z_$][\w$.-]{0,63})\1([ \t]{0,8}[:=][ \t]{0,8})("(?:[^"\\]|\\.){0,4096}(?:"|$)|'(?:[^'\\]|\\.){0,4096}(?:'|$)|[^\s,;&{}[\]()'"`]{1,4096})/g;
+const URL_CREDENTIALS = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]{1,256}:)([^\s@/]{1,512})@/gi;
+const AUTH_SCHEME = /\b(Bearer|Basic)[ \t]{1,8}[A-Za-z0-9._~+/=-]{8,4096}/g;
+const JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,4096}\.[A-Za-z0-9_-]{5,8192}\.[A-Za-z0-9_-]{0,4096}/g;
 const LITERALS = new Set(['true', 'false', 'null', 'undefined']);
 
 export const createRedactor = ({ add = [], remove = [] }: RedactOptions = {}): Redactor => {
@@ -190,8 +195,9 @@ export const createRedactor = ({ add = [], remove = [] }: RedactOptions = {}): R
             .replace(KEY_VALUE, (all, quote: string, key: string, sep: string, value: string) => {
                 if (!isSensitive(key.split('.').pop()!, key.split('.').slice(0, -1)) || LITERALS.has(value) || value === MASK) return all;
                 const q = /^["'`]/.test(value) ? value[0] : '';
-                if (q && value.length <= 2) return all;
-                return `${quote}${key}${quote}${sep}${q}${MASK}${q}`;
+                if (q && value.length === 2 && value[1] === q) return all;
+                const closed = q && value.length > 1 && value.endsWith(q);
+                return `${quote}${key}${quote}${sep}${q}${MASK}${closed ? q : ''}`;
             });
     };
 
