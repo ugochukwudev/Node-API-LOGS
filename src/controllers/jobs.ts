@@ -13,7 +13,8 @@ const jobFilter = (query: Request["query"]) => {
 	const filter: Record<string, unknown> = {};
 	const str = (key: string) => (typeof query[key] === "string" && query[key] ? String(query[key]) : "");
 	const from = str("from") && !isNaN(Date.parse(str("from"))) ? new Date(str("from")) : new Date(Date.now() - 7 * DAY_MS);
-	filter.queuedAt = { $gte: from };
+	const to = str("to") && !isNaN(Date.parse(str("to"))) ? new Date(str("to")) : null;
+	filter.queuedAt = to ? { $gte: from, $lte: to } : { $gte: from };
 	if (str("status")) filter.status = { $in: str("status").split(",") };
 	if (str("queue")) filter.queue = str("queue");
 	if (str("library")) filter.library = str("library");

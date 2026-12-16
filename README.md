@@ -1,310 +1,426 @@
-# Node API Logs
+# node-api-logs
 
-A comprehensive API logging and monitoring system for Node.js + Express applications that tracks, analyzes, and visualizes API requests in real-time. Built with Node.js, Express, and MongoDB, this system provides detailed insights into your API's performance, errors, and usage patterns.
+Request logging, queued-job tracking, email alerts and a secure dashboard for Node.js APIs. Everything is stored in **your own MongoDB**: the full request and response of every call, with passwords, PINs and tokens masked before anything is saved.
 
-> **Note**: Currently supports Node.js + Express applications only. Support for other frameworks (like NestJS) will be added in future releases.
+Built for teams that handle money and personal data: secrets never reach the database, sensitive routes can keep no body at all, and every dashboard sign-in, view and export is recorded.
 
-![Login Screen](https://i.ibb.co/3y0tNx4j/Screenshot-2025-04-28-at-11-55-13-AM.png)
-![Dashboard](https://i.ibb.co/0RsK15rJ/Screenshot-2025-04-28-at-11-57-54-AM.png)
-![Logs View](https://i.ibb.co/9kNHwT8C/Screenshot-2025-04-28-at-12-00-01-PM.png)
-![Log Details](https://i.ibb.co/9fW9crT/Screenshot-2025-04-28-at-12-01-04-PM.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/overview-dark.png">
+  <img alt="Overview: requests per day by outcome, with a line for the average response time, plus totals, slowest endpoints and status codes" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/overview-light.png">
+</picture>
 
-## Prerequisites
+**See everything**
+- **Every request, in full**: method, URL, status, duration, IP, headers, request and response bodies, and whatever your code logged to the console while handling it.
+- **Search anything**: date range, status (`5xx`, `401,403`), URL, IP, duration, console output, body text, or a JSON field such as `event = order.paid`.
+- **Queued jobs**: each job's payload, result or error and console output, linked to the request that queued it.
+- **Email alerts that don't flood you**: on the first error, N failures in a row, or a spike, with a cap on emails per problem.
 
-- Node.js (v14 or higher)
-- Express.js application
-- MongoDB database
+**Keep secrets out**
+- **Masked before saving**: `password`, `pin`, `token`, `otp` and more, matched as whole words, so `newPassword` and `transactionPin` are caught too. Add your own fields from the dashboard.
+- **Console output is masked too**: `password=…`, JSON fields, bearer tokens, JWTs, and passwords inside connection strings.
+- **Keep nothing on sensitive routes**: no body, or only the fields you list, for sign-in, KYC or transfers.
 
-## Features
+**Control who sees it**
+- **Two-step sign-in** (password and authenticator app) for everyone, invite links, and limits on wrong attempts per account and per IP.
+- **Access log**: who signed in, failed, viewed, searched, exported or changed what, when, and from which IP.
+- **Owner-only exports**, an optional **IP allowlist**, and roles set in code, not in the dashboard.
 
-### 1. Real-time API Monitoring
+## Contents
 
-- Track all API requests in real-time
-- Monitor response times, session logs, status codes, and request/response bodies
-- Filter logs by endpoint, date, time, and status code
+[Supported](#supported) · [Quick start](#quick-start) · [First sign-in](#first-sign-in) · [Requests](#requests) · [Masking](#what-gets-masked) · [Sensitive routes](#keeping-less-on-sensitive-routes) · [Who can do what](#who-can-do-what) · [Access log](#access-log) · [Jobs](#queued-jobs) · [Alerts](#alerts) · [Your data](#your-data) · [Options](#options) · [Production checklist](#production-checklist) · [Security](#security) · [Performance](#performance) · [Upgrading from v2](#upgrading-from-v2)
 
-### 2. Comprehensive Dashboard
+## Supported
 
-- Visual metrics for total requests, average response time, and error rates
-- Interactive charts showing status code trends
-- System resource monitoring (CPU, Memory, Uptime)
-- Top 5 slowest endpoints analysis
+| | |
+| --- | --- |
+| **Frameworks** | Express, Fastify, NestJS (on its Express or Fastify platform) |
+| **Queues** | Bull, BullMQ, Agenda, pg-boss, and anything else with `trackJob()` |
+| **Alert email** | Brevo, Resend, SendGrid, Mailgun, Postmark, SMTP, or your own function |
+| **Runtime** | Node.js 18+, MongoDB 4.4+ |
 
-### 3. Detailed Log Analysis
+Using another framework or queue? [Open an issue](https://github.com/ugochukwudev/Node-API-LOGS/issues).
 
-- View complete request and response details
-- Inspect headers and session logs
-- Copy request/response data with one click
-- Navigate through paginated log history
-
-### 4. Security Features
-
-- Role-based access control (Admin/Dev roles)
-- Secure authentication with JWT
-- Protected dashboard and logs access
-- Session management
-
-### 5. Modern User Interface
-
-- **Dark Theme**: Modern, professional dark interface
-- **Responsive Design**: Works seamlessly on desktop and mobile
-- **Real-time Updates**: Live data refresh and status indicators
-- **Interactive Charts**: Beautiful visualizations with Chart.js
-- **Debounced Search**: Smart search with 500ms delay for better performance
-- **Color-coded Logs**: Visual status indicators for different HTTP status codes
-- **Copy to Clipboard**: One-click copying of request/response data
-
-### 6. User Management
-
-- **Admin Controls**: Add and remove users (admin-only)
-- **Role Management**: Automatic role assignment (admin/dev)
-- **User Settings**: Secure logout and account management
-- **Access Control**: Protected routes and API endpoints
-
-## Installation
-
-1. Install the package:
+## Quick start
 
 ```bash
-npm install api-logger
+npm install node-api-logs
 ```
 
-2. Configure your Express application:
+### Express
 
-```javascript
-const express = require("express");
-const app = express();
-const { createExpressLogger } = require("api-logger");
-
-// Important: Place other middleware before createExpressLogger
-app.use(function (req, res, next) {
-	logger.info(`[${req.method}] ${req.baseUrl}${req.url}`);
-	next();
-});
-
-// Initialize the logger after other middleware
-createExpressLogger({
-	app: app as any, // TypeScript support
-	mongoUri: "mongodb://localhost:27017/your-database",
-	beginswith: ["/api"], // Optional: Only log requests starting with these paths
-	specifics: ["/auth"], // Optional: Exclude these paths from logging
-});
-```
-
-### TypeScript Support
-
-For TypeScript projects, use the following configuration:
-
-```typescript
-import express from "express";
-import { createExpressLogger } from "api-logger";
+```js
+const express = require('express');
+const { createExpressLogger } = require('node-api-logs');
 
 const app = express();
+app.set('trust proxy', 1);  // the number of proxies in front of your app, so IPs are real
+app.use(express.json());
 
-// Your middleware here...
-
+// Add before your routes
 createExpressLogger({
-	app: app as any, // Type assertion for TypeScript compatibility
-	mongoUri:
-		process.env.MONGODB_URI || "mongodb://localhost:27017/your-database",
-	beginswith: ["/api"], // Optional: Only log requests starting with these paths
-	specifics: ["/auth"], // Optional: Exclude these paths from logging
+  app,
+  mongoUri: process.env.MONGODB_URI,
+  jwtSecret: process.env.LOGS_JWT_SECRET, // required: a long random string
+  admins: ['cto@company.com'],             // required: the first one is the account owner
+  beginswith: ['/api', '/webhooks'],       // optional: only log these paths
+});
+
+app.listen(3000);
+```
+
+### Fastify
+
+```js
+const Fastify = require('fastify');
+const { fastifyLogger } = require('node-api-logs');
+
+const app = Fastify({ trustProxy: 1 });
+await app.register(fastifyLogger, {
+  mongoUri: process.env.MONGODB_URI,
+  jwtSecret: process.env.LOGS_JWT_SECRET,
+  admins: ['cto@company.com'],
 });
 ```
 
-## Usage
+### NestJS (Express or Fastify platform)
 
-### Accessing the Dashboard
+```ts
+import { NestFactory } from '@nestjs/core';
+import { setupNestLogger } from 'node-api-logs';
 
-1. Navigate to `/logs/login` in your browser
-2. Log in with your credentials:
-   - First user to log in becomes an admin
-   - Subsequent users are assigned dev role
-   - Password is set on first login
+const app = await NestFactory.create(AppModule);
+await setupNestLogger(app, {
+  mongoUri: process.env.MONGODB_URI,
+  jwtSecret: process.env.LOGS_JWT_SECRET,
+  admins: ['cto@company.com'],
+});
+await app.listen(3000);
+```
 
-### Dashboard Features
+The dashboard is at `/logs` on your app. The logger **refuses to start** without `jwtSecret` (or the `node_api_logger_jwtSecret` environment variable) and at least one admin.
 
-#### Home Page (`/logs/home`)
+## First sign-in
 
-- View real-time metrics and system stats
-- Monitor API performance trends with customizable time ranges (1h, 24h, 7d, 30d)
-- Track system resource usage
-- Identify slow endpoints and performance bottlenecks
-- Interactive status trend charts
-- Live system monitoring
+1. Start your app. For each admin who hasn't set up yet, the console prints a one-time setup link:
+   ```
+   node-api-logs: admin setup link for cto@company.com (valid 24h, single use): /logs/invite/…
+   ```
+2. Open it on your app's address (e.g. `https://api.company.com/logs/invite/…`), choose a password, and scan the QR code with **Google Authenticator** (or Microsoft Authenticator, Authy, 1Password).
+3. Save the 10 backup codes. Each one signs you in once if you lose your phone.
 
-#### Logs Page (`/logs`)
+From then on, sign in at `/logs` with email, password and the 6-digit code.
 
-- Browse all API requests with modern, responsive interface
-- Filter logs by:
-  - Endpoint (with debounced search - 500ms delay)
-  - Date and time
-  - Status code
-- View paginated results with color-coded status indicators
-- Smart search functionality that waits for user to stop typing
-- Visual feedback during search operations
+<table>
+  <tr>
+    <td width="25%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/auth-invite-dark.png">
+        <img alt="Choose a password from the setup link" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/auth-invite-light.png">
+      </picture>
+      <br><sub><b>1.</b> Open the setup link and choose a password</sub>
+    </td>
+    <td width="25%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/auth-qr-dark.png">
+        <img alt="QR code to scan with an authenticator app" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/auth-qr-light.png">
+      </picture>
+      <br><sub><b>2.</b> Scan the QR code and enter the 6-digit code</sub>
+    </td>
+    <td width="25%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/auth-backup-dark.png">
+        <img alt="Ten one-time backup codes" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/auth-backup-light.png">
+      </picture>
+      <br><sub><b>3.</b> Save your backup codes</sub>
+    </td>
+    <td width="25%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/auth-code-dark.png">
+        <img alt="Two-step sign-in asking for the 6-digit code" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/auth-code-light.png">
+      </picture>
+      <br><sub><b>Every sign-in:</b> password, then the code from your app</sub>
+    </td>
+  </tr>
+</table>
 
-#### Log Details (`/logs/:id`)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/login-dark.png">
+  <img alt="Sign-in page over a live stream of request logs" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/login-light.png">
+</picture>
 
-- View complete request details
-- Inspect request and response bodies
-- Check headers and session logs
-- Copy data for debugging
+**Adding developers:** in **Settings → Team**, enter their email and copy the invite link. Send it yourself. It works once and expires in 24 hours. They choose their own password and set up their authenticator.
 
-#### Settings (`/logs/settings`)
+**Forgot your password?** Run `npx node-api-logs invite you@company.com` on the server for a new setup link (see [Server commands](#server-commands)).
 
-- Manage your account and user preferences
-- **Admin Features** (admin users only):
-  - Add new users with automatic developer role assignment
-  - Remove existing users (except self)
-  - View all registered users
-- Secure logout functionality
-- Modern, responsive settings interface
+## Requests
 
-## Configuration Options
+Every request, newest first. Choose a date range (last 24 hours, 7 days, 30 days, all time or custom), filter by status, method, URL, IP, duration, console output, body text or a JSON field, and page through any number of results.
 
-The `createExpressLogger` function accepts the following parameters:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/requests-dark.png">
+  <img alt="Requests list with date range, method and status filters" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/requests-light.png">
+</picture>
 
-- `app`: Your Express application instance (use `app as any` for TypeScript)
-- `mongoUri`: MongoDB connection string (e.g., `mongodb://localhost:27017/your-database`)
-- `beginswith`: Array of path prefixes to log (optional, e.g., `['/api']`)
-- `specifics`: Array of paths to exclude from logging (optional, e.g., `['/auth']`)
+Open one to see its request and response bodies, headers and console output, with secrets already masked. Here `transactionPin` is caught by the built-in `pin`, `bvn` was added in code, and `deviceInfo.uniqueId` in the dashboard:
 
-### Environment Variables
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/request-detail-dark.png">
+  <img alt="A transfer request whose transactionPin, bvn and deviceInfo.uniqueId fields show as ********" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/request-detail-light.png">
+</picture>
 
-For production deployments, consider using environment variables:
+The **Overview** page shows totals, error rate, average response time, requests per day (or hour) by outcome with a line for average response time, the slowest endpoints and status codes, for a preset or custom date range.
 
-```javascript
+## What gets masked
+
+Before anything is saved, these become `********` in request bodies, response bodies, headers, URL query strings and console output, at any depth and inside arrays.
+
+**Fields:** `password`, `passwd`, `pwd`, `passcode`, `passphrase`, `secret`, `token`, `apiKey`, `authorization`, `cookie`, `otp`, `totp`, `pin`, `cvv`, `cardNumber`, `ssn`, `privateKey`, `mnemonic`, `seedPhrase`
+**Headers:** `Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`
+
+**Names match whole words** in a field's name, ignoring case, `_` and `-`:
+
+| Name | Masks | Leaves alone |
+| --- | --- | --- |
+| `password` | `password`, `newPassword`, `confirm_password`, `passwords` | `passport` |
+| `pin` | `pin`, `transactionPin`, `newPin`, `pins` | `shipping`, `spinner`, `pinned` |
+| `token` | `token`, `accessToken`, `fcmToken`, `refresh_token` | `tokenizer` |
+
+```json
+// sent:   { "email": "ada@company.com", "newPassword": "hunter2", "transactionPin": "1234", "hasPin": true, "otp": "" }
+// stored: { "email": "ada@company.com", "newPassword": "********", "transactionPin": "********", "hasPin": true, "otp": "" }
+```
+
+Empty values stay empty, so you can still tell "not sent" from "sent", and yes/no values (`hasPin: true`) are kept. Everything else is kept as sent.
+
+**Add your own fields in the dashboard.** In **Settings → Masked fields**, admins type names like `bvn, nin, qrcode, signedUrl`. Changes apply to new logs straight away, and within 30 seconds on your other servers, with no redeploy.
+
+- Use dots for one exact place: `deviceInfo.uniqueId` masks `uniqueId` only inside `deviceInfo`.
+- Switch a built-in name off with its ×, or switch off a single field a word catches (say `tokenType`) by removing just that name.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/masked-fields-dark.png">
+  <img alt="Masked fields settings: your fields, built-in fields and headers, each with a button to switch it off" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/masked-fields-light.png">
+</picture>
+
+You can also set them in code; the dashboard shows these as "in code" and only code can change them:
+
+```js
+createExpressLogger({ ..., redact: { add: ['bvn', 'nin'], remove: ['tokenType'] } });
+```
+
+**Console output is masked by pattern**: `password=…`, `"token": "…"`, `{ pin: '1234' }`, `?token=…`, bearer tokens, JWTs (`eyJ…`) and passwords inside connection strings (`mongodb://user:…@`). It covers job output and job errors too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/console-masked-dark.png">
+  <img alt="Console output of a change-password request, with currentPassword, newPassword and newPin shown as ********" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/console-masked-light.png">
+</picture>
+
+Free text can't be masked perfectly, so still avoid logging secrets yourself.
+
+## Keeping less on sensitive routes
+
+Masking hides named fields. Some routes carry personal data with no single secret field: BVN, NIN, addresses, KYC documents, bank details. For those, keep no body, or only the fields you list:
+
+```js
 createExpressLogger({
-	app: app as any,
-	mongoUri: process.env.MONGODB_URI || 'mongodb://localhost:27017/your-database',
-	beginswith: process.env.LOG_PREFIXES ? process.env.LOG_PREFIXES.split(',') : ['/api'],
-	specifics: process.env.LOG_EXCLUDE ? process.env.LOG_EXCLUDE.split(',') : ['/auth'],
+  ...,
+  bodies: [
+    // Nothing from sign-in, KYC or card routes
+    { routes: ['/api/auth/*', '/api/kyc/*', '/api/cards/*'], request: 'none', response: 'none' },
+    // Only these fields from money routes (dots reach inside objects and arrays)
+    { routes: ['/api/transfers*'], request: ['amount', 'currency'], response: ['status', 'data.reference'] },
+  ],
 });
 ```
 
-## Performance Features
+Routes use the same patterns as `specifics`: exact paths, prefixes ending in `*`, or `RegExp`s. The first matching rule wins. The request is still logged with its method, URL, status, timing, IP, headers and console output, and its body shows `[not kept for this route]`. Whatever is kept is masked as usual.
 
-- **Database Indexes**: Automatically created for optimal query performance
-- **Query Optimization**: Optimized aggregation queries with proper indexing
-- **Asynchronous Logging**: Non-blocking log storage
-- **Connection Pooling**: Optimized MongoDB connections
-- **Field Projection**: Reduced data transfer for better performance
-- **Debounced Search**: Smart search with 500ms delay to reduce server load
-- **Efficient Pagination**: Optimized data loading with proper limits
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/body-rule-dark.png">
+  <img alt="A KYC request whose body shows [not kept for this route]" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/body-rule-light.png">
+</picture>
 
-## Modern UI Components
+## Who can do what
 
-The dashboard features a modern, professional interface built with:
+Roles come from your config, so a stolen dashboard login can't promote anyone.
 
-- **Tailwind CSS**: Utility-first CSS framework for consistent styling
-- **Chart.js**: Interactive charts for data visualization
-- **Responsive Design**: Mobile-first approach with adaptive layouts
-- **Dark Theme**: Professional dark interface with proper contrast
-- **Loading States**: Visual feedback during data operations
-- **Error Handling**: Graceful error display with clear messaging
-- **Copy Functionality**: One-click copying of JSON data
-- **Color Coding**: Visual status indicators for different HTTP status codes
+| | Owner (first email in `admins`) | Other admins | Developers (invited) |
+| --- | :---: | :---: | :---: |
+| View requests, jobs and the Overview | ✓ | ✓ | ✓ |
+| Create alert rules for themselves | ✓ | ✓ | ✓ |
+| **Export logs** | ✓ | only if in `exporters` | only if in `exporters` |
+| Delete logs, change masked fields, mask old logs | ✓ | ✓ | |
+| Invite and remove people, reset 2FA, email settings, team alert rules | ✓ | ✓ | |
+| Read the access log | ✓ | ✓ | |
 
-## Troubleshooting
+- **Admins** are the emails in `admins`. To make someone an admin, add their email and redeploy. You can read the list from an env var: `admins: process.env.LOGS_ADMINS.split(',')`.
+- **Exports** are a full copy of your logs, so by default only the owner can make one. Allow others with `exporters: ['ops@company.com']`. Everyone else doesn't see the Export button, and a direct request is refused and recorded.
+- **IP allowlist**: with `dashboardIps: ['203.0.113.7', '10.8.0.0/16']` (or the `node_api_logger_dashboardIps` env var), the dashboard answers only those addresses. Everyone else gets a plain 404, as if it didn't exist.
 
-### Middleware Ordering
+## Access log
 
-The order of middleware in Express is crucial. If you're using other logging middleware, make sure to place it before `createExpressLogger`. For example:
+Admins see every dashboard action in **Access log**: sign-ins, failed and blocked attempts, sign-outs, list views and searches with their filters, opened requests and jobs, exports, deletes, and changes to settings, alerts and the team. Each entry has who, when, the IP and the raw `X-Forwarded-For` header. Filter by person, action, IP or failures only.
 
-```javascript
-// Correct order:
-app.use(function (req, res, next) {
-	logger.info(`[${req.method}] ${req.baseUrl}${req.url}`);
-	next();
-});
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/access-log-dark.png">
+  <img alt="Access log listing sign-ins, failed sign-ins from one IP, a refused export, a search and an export" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/access-log-light.png">
+</picture>
 
-createExpressLogger({
-	/* config */
-});
+Nothing in the dashboard can delete it. Entries expire after 365 days.
 
-// Incorrect order (may cause issues):
-createExpressLogger({
-	/* config */
-});
-app.use(function (req, res, next) {
-	logger.info(`[${req.method}] ${req.baseUrl}${req.url}`);
-	next();
-});
+## Queued jobs
+
+Wrap the queue or scheduler instances you already have. Your job code and data don't change.
+
+```js
+const { trackBullQueue, trackBullMQQueue, bullmqProcessor, trackAgenda, trackPgBoss, trackJob } = require('node-api-logs');
+
+// Bull
+const emails = trackBullQueue(new Queue('emails'));
+emails.process(async job => sendEmail(job.data));
+
+// BullMQ
+const queue = trackBullMQQueue(new Queue('emails', { connection }));
+new Worker('emails', bullmqProcessor('emails', async job => sendEmail(job.data)), { connection });
+
+// Agenda (call before agenda.define)
+trackAgenda(agenda);
+
+// pg-boss (call before boss.work)
+trackPgBoss(boss);
+
+// Anything else
+await trackJob('send-invoice', { orderId }, () => sendInvoice(orderId));
 ```
 
-### Performance Issues
+Each run shows its status (waiting, delayed, active, completed, failed), masked payload, result or error, attempts, duration and console output.
 
-If you're experiencing slow loading times:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/job-detail-dark.png">
+  <img alt="A failed payout job with its error, payload and console output" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/job-detail-light.png">
+</picture>
 
-1. **Check Indexes**: Ensure database indexes are created automatically
-2. **Monitor Memory**: Check server memory usage
-3. **Database Connection**: Verify MongoDB connection pooling
-4. **Query Optimization**: The system includes optimized queries for better performance
+A job queued while your code handles a request is linked to that request both ways, with nothing to pass along yourself. Open a partner's webhook and see the jobs it started, and whether they failed:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/webhook-jobs-dark.png">
+  <img alt="A Paystack webhook request listing the two jobs it queued: a completed receipt email and a failed payout" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/webhook-jobs-light.png">
+</picture>
+
+## Alerts
+
+**1. Set up email** in **Settings → Email for alerts** (admins): pick a provider and paste its API key. Keys are stored encrypted and never shown again. Set **Dashboard URL** so emails link straight to the request.
+
+| Provider | Sends via |
+| --- | --- |
+| Brevo, Resend, SendGrid, Mailgun (US/EU), Postmark | HTTPS. Works on hosts that block SMTP, such as Railway. |
+| SMTP (Gmail, Zoho, Outlook…) | SMTP. Needs `npm install nodemailer`. |
+| Your own function | Anything (Amazon SES, internal services) |
+
+```js
+createExpressLogger({ ..., alerts: { sendEmail: async ({ to, from, subject, text, html }) => { /* … */ } } });
+```
+
+**2. Create rules** in **Alerts**. Anyone can create rules for themselves; admins can create team rules that email everyone. A rule matches on status (`5xx`, `500,502`), URL text and slow requests (over N ms).
+
+- **When:**
+  - on the first match;
+  - when one endpoint matches **N times in a row** (any other response, such as a 200, starts the count again);
+  - or on a **spike** (N matches within M minutes).
+- **How often:**
+  - **once per problem**;
+  - or **again every X minutes while it continues**, with an optional **limit on emails**. Matches in between are counted into the next email ("Plus 340 more"), and the last email says it's the last.
+
+A problem is over when the endpoint responds normally again (for in-a-row rules) or after an hour without matches; a new failure after that alerts again. With several servers running, each alert is still sent once.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/alert-form-dark.png">
+  <img alt="Alert rule: email when /webhooks returns 5xx 10 times in a row, at most every 15 minutes, up to 5 emails" src="https://raw.githubusercontent.com/ugochukwudev/Node-API-LOGS/v3.0.0/docs/images/alert-form-light.png">
+</picture>
+
+A **daily summary** email (yesterday's requests, errors and slowest endpoints) can be turned on per person.
+
+## Your data
+
+- **Export** (the owner, or `exporters`): on **Requests**, filter, then **Export** as CSV (Excel/Sheets), Excel (.xlsx, up to 100,000 rows), SQLite (one file you can query with SQL; needs Node 22.5+ on the server) or JSON Lines. These are open formats you can read without this package. Downloads start at once, stream straight to your browser (no copy is kept on the server), and are recorded in the access log.
+- **Delete**: admins filter on **Requests** and choose **Delete matching**. It deletes exactly what the list shows (date range plus filters) and tells you how many first. Hourly totals are saved, so Overview charts keep their history. Nothing is ever deleted automatically.
+- **Hourly totals** can be deleted too, in **Settings → Stored data**.
+- **Logs from before v3** stored secrets as sent. Admins can mask them with **Settings → Secrets in logs from before v3**. See [Upgrading from v2](#upgrading-from-v2).
+
+## Options
+
+| Option | Default | |
+| --- | --- | --- |
+| `mongoUri` | required | MongoDB connection string. If Mongoose is already connected, that connection is used. |
+| `admins` | required | Admin emails. Roles follow this list on every sign-in. The first one is the owner. |
+| `jwtSecret` | `node_api_logger_jwtSecret` env | Signs dashboard sessions. Required. |
+| `encryptionKey` | `node_api_logger_encryptionKey` env, else derived from `jwtSecret` | Encrypts authenticator secrets and email API keys. Set it if you may rotate `jwtSecret`; otherwise rotating it means everyone sets up 2FA again. |
+| `exporters` | the owner | Emails allowed to export logs. |
+| `dashboardIps` | `node_api_logger_dashboardIps` env, else anyone | Only these IPs or CIDR ranges can open the dashboard; everyone else gets a 404. |
+| `dashboardPath` | `/logs` | Where the dashboard lives, e.g. `/_logs`. |
+| `beginswith` | all paths | Only log paths starting with these prefixes. |
+| `specifics` | none | Never log these paths: exact (`'/health'`), prefix (`'/internal/*'`) or `RegExp`. The query string is ignored. |
+| `redact` | built-in list | `{ add: ['bvn'], remove: ['tokenType'] }`. Easier: **Settings → Masked fields**. |
+| `bodies` | keep all (masked) | Per-route rules, see [Keeping less on sensitive routes](#keeping-less-on-sensitive-routes). |
+| `maxBodyBytes` | `1048576` (1 MB) | Largest request or response body kept. Longer bodies are cut and marked `[TRUNCATED]`. |
+| `alerts.sendEmail` | none | Send alert emails with your own function (see [Alerts](#alerts)). |
+
+## Server commands
+
+Run on the server, with `MONGODB_URI` set (or `--mongo-uri`):
+
+```bash
+npx node-api-logs invite you@company.com --url https://api.company.com   # setup link (new people, lost password)
+npx node-api-logs reset-2fa you@company.com                               # set up the authenticator again
+npx node-api-logs mask-old-logs --add bvn,nin                             # mask secrets in logs saved before v3 (also a button in Settings)
+npx node-api-logs cleanup-bodies                                          # delete stored bodies no log uses
+```
+
+Use `--path /_logs` with `invite` if you changed `dashboardPath`.
+
+## Production checklist
+
+For an API that handles money or personal data:
+
+1. **Secrets from the environment**: `jwtSecret` and `encryptionKey` from env vars, never in code.
+2. **`trust proxy` set to the number of proxies** in front of your app (for example `2` on Railway, `1` behind one load balancer), never `true`. Otherwise IPs in the logs, the access log and the sign-in limit can be faked with an `X-Forwarded-For` header.
+3. **Your field names** in **Settings → Masked fields**: national IDs, QR codes, signed URLs, device IDs.
+4. **`bodies` rules** for sign-in, KYC, card and transfer routes.
+5. **`exporters`** left at the default (the owner) unless someone else truly needs full copies.
+6. **`dashboardIps`** if your team works from fixed IPs or a VPN.
+7. **Upgrading from v2?** Mask the old logs, after step 3 (see below).
 
 ## Security
 
-- All dashboard routes are protected by JWT authentication
-- First-time login creates an admin account
-- Subsequent logins create dev accounts
-- Session tokens expire after 1 hour
-- Secure cookie-based authentication
-- Role-based access control for user management
-- Admin-only user creation and removal features
-- Protected API endpoints with proper authorization
+- **Sign-in**: email, password and authenticator code for every user; a password alone opens nothing. Each code works once, and backup codes are stored as hashes. An unknown email takes as long to reject as a wrong password.
+- **Limits**: 5 wrong passwords or codes lock an account for 15 minutes. Separately, 20 failed sign-in steps from one IP, across any accounts, block that IP for 15 minutes on every server. IPv6 addresses count by their /64.
+- **Roles and links**: admins come from config. Invite and setup links are single-use, expire after 24 hours, and only their hashes are stored.
+- **Sessions**: cookies are `HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS, scoped to the dashboard path, and last an hour.
+- **IPs**: taken from your framework (Express `req.ip`, Fastify `request.ip`), so they follow your `trust proxy` setting and are never the first, client-supplied `X-Forwarded-For` value. The full header is still stored, as evidence.
+- **The page**: a strict Content-Security-Policy, no framing, and logged values are always shown as text. CSV exports neutralise spreadsheet formulas.
+- **Masking happens before hashing and saving**, so real secrets are never stored or fingerprinted.
 
-## User Management
+Found a security issue? Please report it privately (GitHub → **Security** → **Report a vulnerability**) instead of opening a public issue.
 
-The system includes comprehensive user management features:
+## Performance
 
-### Admin Features
+Logging adds no database work to your requests. Logs are buffered and written in batches about once a second, after responses are sent; masking, deduplication and alert checks happen at that point. Each unique body is stored once and reused, which keeps the database small. The dashboard is about 55 KB gzipped and only loads when someone opens it.
 
-- **Add Users**: Create new user accounts with automatic developer role assignment
-- **Remove Users**: Delete user accounts (admins cannot remove themselves)
-- **View Users**: See all registered users in the system
-- **Role Management**: Automatic role assignment based on login order
+Memory stays bounded whatever your traffic does:
 
-### User Roles
+| Limit | Value |
+| --- | --- |
+| Console lines per request | 500 |
+| Length of one console line | 16 KB |
+| Request or response body | `maxBodyBytes` (1 MB) |
+| Logs waiting to be written | 5,000, and 64 MB |
 
-- **Admin**: Full access to all features including user management
-- **Developer**: Standard access to dashboard, logs, and settings (no user management)
+If MongoDB is slow or down, new logs are dropped with one warning a minute, and your app keeps running. In a soak test of 40,000 requests (with console output, masking, aborted requests and failed sign-ins), the heap stayed flat at about 28 MB.
 
-### First-Time Setup
+## Upgrading from v2
 
-1. Navigate to `/logs/login`
-2. First user to log in automatically becomes an admin
-3. Subsequent users are assigned developer role
-4. Admins can then add additional users through the settings page
-
-## Recent Updates
-
-### Version 2.0.0 Features
-
-- ✅ **Modern Dark UI**: Complete redesign with professional dark theme
-- ✅ **User Management**: Admin controls for adding/removing users
-- ✅ **Debounced Search**: Smart search with 500ms delay for better performance
-- ✅ **Time Range Filters**: Customizable dashboard metrics (1h, 24h, 7d, 30d)
-- ✅ **Color-coded Logs**: Visual status indicators for different HTTP status codes
-- ✅ **Responsive Design**: Mobile-first approach with adaptive layouts
-- ✅ **Enhanced Error Handling**: Graceful error display with clear messaging
-- ✅ **Copy Functionality**: One-click copying of JSON data
-- ✅ **Loading States**: Visual feedback during data operations
-
-## Roadmap
-
-- [ ] Add support for NestJS applications
-- [ ] Add support for other Node.js frameworks
-- [ ] Implement real-time WebSocket updates
-- [ ] Add custom alert configurations
-- [ ] Support for multiple database types
-- [ ] Export functionality for logs and reports
-- [ ] Advanced filtering and search capabilities
-- [ ] API rate limiting and monitoring
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+See [MIGRATION.md](https://github.com/ugochukwudev/Node-API-LOGS/blob/v3.0.0/MIGRATION.md). In short: add `jwtSecret` and `admins`, everyone sets up two-step sign-in, then add your field names and mask the old logs, which v2 stored with secrets as sent.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT

@@ -115,6 +115,104 @@ describe("alert engine", () => {
 		expect(sent[0].subject).toBe("[API Logs] 3 matching errors in 5 min (Payments down)");
 	});
 
+	describe("in a row", () => {
+		const ok = (o: Partial<WrittenLog> = {}) => log({ status: 200, ...o });
+		const fails = (n: number, o: Partial<WrittenLog> = {}) => Array.from({ length: n }, () => log(o));
+
+		it("emails once an endpoint fails N times in a row, across batches", async () => {
+			await rule({ consecutiveCount: 10 });
+			await evaluateLogs(fails(6));
+			await evaluateLogs(fails(3));
+			expect(sent).toHaveLength(0);
+			await evaluateLogs(fails(1));
+			expect(sent).toHaveLength(1);
+			expect(sent[0].subject).toBe("[API Logs] 10 in a row: 500 on POST /api/payments");
+			expect(sent[0].text).toContain("matched 10 times in a row");
+		});
+
+		it("resets on a successful response and counts each endpoint separately", async () => {
+			await rule({ consecutiveCount: 3 });
+			await evaluateLogs([...fails(2), ok(), ...fails(2)]);
+			await evaluateLogs([log({ endpoint: "/api/orders" }), log({ endpoint: "/api/orders" })]);
+			expect(sent).toHaveLength(0);
+			// /api/payments ended on 2 failures: a success first resets it. A run inside one
+			// batch that reaches the count and then recovers still alerts once.
+			await evaluateLogs([ok(), ...fails(1), ok(), ...fails(4, { endpoint: "/api/cards" }), ok({ endpoint: "/api/cards" })]);
+			expect(sent).toHaveLength(1);
+			expect(sent[0].subject).toBe("[API Logs] 4 in a row: 500 on POST /api/cards");
+		});
+
+		it("a new run after recovery is a new problem, even for once-only alerts", async () => {
+			await rule({ consecutiveCount: 2, notify: "once" });
+			await evaluateLogs(fails(5));
+			expect(sent).toHaveLength(1);
+			expect(sent[0].text).toContain("emails once per problem");
+			await evaluateLogs(fails(5));
+			expect(sent).toHaveLength(1);
+			await evaluateLogs([ok(), ...fails(2)]);
+			expect(sent).toHaveLength(2);
+		});
+
+		it("needs a status or slow condition, and not a spike as well", async () => {
+			const { createRule } = await import("../../src/controllers/alerts");
+			const reply = async (body: Record<string, unknown>) => {
+				let out: any;
+				const res: any = { status: () => res, json: (b: any) => ((out = b), res) };
+				await createRule({ body, user: { id: String(owner._id), role: "dev" } } as any, res);
+				return out;
+			};
+			expect((await reply({ name: "x", endpoint: "/api", consecutiveCount: 5 })).message).toMatch(/needs a status/);
+			expect((await reply({ name: "x", statuses: "5xx", consecutiveCount: 5, spikeCount: 3 })).message).toMatch(/not both/);
+			expect((await reply({ name: "x", statuses: "5xx", consecutiveCount: 1 })).message).toMatch(/from 2 to 10000/);
+		});
+	});
+
+	describe("how often", () => {
+		const coolDown = (ruleId: unknown) =>
+			AlertState.updateMany({ ruleId }, { lastSentAt: new Date(Date.now() - 16 * 60 * 1000) });
+
+		it("once: one email per problem, no follow-ups, again after an hour of quiet", async () => {
+			const r = await rule({ notify: "once" });
+			await evaluateLogs([log()]);
+			await evaluateLogs([log(), log()]);
+			await coolDown(r._id);
+			await evaluateLogs([log()]);
+			await sendFollowUps();
+			expect(sent).toHaveLength(1);
+			expect(sent[0].text).toContain("after an hour without matches");
+
+			await AlertState.updateMany({ ruleId: r._id }, { lastMatchAt: new Date(Date.now() - 61 * 60 * 1000) });
+			await evaluateLogs([log()]);
+			expect(sent).toHaveLength(2);
+		});
+
+		it("interval with a limit: stops at the limit and says the last one is the last", async () => {
+			const r = await rule({ cooldownMin: 15, maxEmails: 2 });
+			await evaluateLogs([log()]);
+			await evaluateLogs([log(), log()]);
+			await coolDown(r._id);
+			await sendFollowUps();
+			expect(sent).toHaveLength(2);
+			expect(sent[1].text).toContain("This is the last email for this problem (limit of 2)");
+
+			for (let i = 0; i < 3; i++) {
+				await coolDown(r._id);
+				await evaluateLogs([log()]);
+				await sendFollowUps();
+			}
+			expect(sent).toHaveLength(2);
+			// Nothing piles up for follow-ups once the limit is reached
+			expect((await AlertState.findOne({ ruleId: r._id }).lean())!.suppressed).toBe(0);
+		});
+
+		it("several server instances checking the same logs send one email", async () => {
+			await rule();
+			const batch = [log()];
+			await Promise.all([evaluateLogs(batch), evaluateLogs(batch), evaluateLogs(batch)]);
+			expect(sent).toHaveLength(1);
+		});
+	});
+
 	it("sends team rules to everyone with an account, not to pending invites", async () => {
 		await makeUser("dev@company.com");
 		await User.create({ email: "invited@company.com", role: "dev" });

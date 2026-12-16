@@ -15,6 +15,20 @@ export interface JobRef {
 const isConnected = () => mongoose.connection.readyState === 1;
 
 const KEY_FIELDS = (ref: JobRef) => ({ library: ref.library, queue: ref.queue, jobId: ref.jobId });
+const openKey = (ref: JobRef) => `${ref.library}|${ref.queue}|${ref.jobId}`;
+
+/**
+ * Run once more if another write created the same unfinished job at the same
+ * moment (the unique openKey rejected ours): the second try finds that record.
+ */
+const retryOnDuplicate = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+        return await fn();
+    } catch (err: any) {
+        if (err?.code !== 11000) throw err;
+        return fn();
+    }
+};
 
 /** Mask and store a payload or result once, like request bodies. */
 const storeValue = async (value: unknown) => {
@@ -39,26 +53,28 @@ export const recordEnqueued = (ref: JobRef, payload: unknown, delayed = false) =
     // Read synchronously: we're still inside the request that queued it.
     const requestLogId = currentRequestLogId();
     return safely('enqueue', async () => {
-        // Upsert: a fast worker may already have started (and recorded) the job.
-        await JobLog.findOneAndUpdate(
+        const payloadRef = await storeValue(payload);
+        // Upsert: a fast worker may already have started (or even finished) the job.
+        await retryOnDuplicate(() => JobLog.findOneAndUpdate(
             KEY_FIELDS(ref),
             {
                 $setOnInsert: {
                     name: ref.name,
                     status: delayed ? 'delayed' : 'waiting',
-                    payloadRef: await storeValue(payload),
+                    payloadRef,
                     queuedAt: new Date(),
+                    openKey: openKey(ref),
                 },
                 ...(requestLogId ? { $set: { requestLogId: new Types.ObjectId(requestLogId) } } : {}),
             },
             { upsert: true, sort: { queuedAt: -1 } }
-        );
+        ));
     });
 };
 
 // A run continues the latest unfinished record for the job (retries included);
 // a job that already completed (e.g. a repeating job) starts a new record.
-const startRun = async (ref: JobRef, payload: unknown, attempt?: number) => {
+const startRun = (ref: JobRef, payload: unknown, attempt?: number) => retryOnDuplicate(async () => {
     const now = new Date();
     const update = {
         status: 'active' as JobStatus,
@@ -79,19 +95,22 @@ const startRun = async (ref: JobRef, payload: unknown, attempt?: number) => {
         payloadRef: await storeValue(payload),
         queuedAt: now,
         requestLogId: null,
+        openKey: openKey(ref),
     });
     return created._id;
-};
+});
 
 const finishRun = async (id: Types.ObjectId, startedAt: number, sessionLogs: string[], outcome: { result?: unknown; error?: unknown }) => {
     const failed = 'error' in outcome;
     const error = outcome.error as Error | undefined;
     await JobLog.updateOne({ _id: id }, {
+        // A completed run is closed; a failed one stays open for its retry.
+        ...(failed ? {} : { $unset: { openKey: 1 } }),
         status: failed ? 'failed' : 'completed',
         finishedAt: new Date(),
         duration: Date.now() - startedAt,
-        sessionLogs,
-        error: failed ? String(error?.stack || error?.message || error) : null,
+        sessionLogs: sessionLogs.map(line => getWriter().redactor.text(line)),
+        error: failed ? getWriter().redactor.text(String(error?.stack || error?.message || error)) : null,
         resultRef: failed ? null : await storeValue(outcome.result),
     });
 };

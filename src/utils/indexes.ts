@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import ApiLog from '../models/apilogs.model';
+import JobLog from '../models/joblog.model';
+import { Access, AuthLimit } from '../models/access.model';
 
 // Define index types for better TypeScript support
 type IndexKey = { [key: string]: 1 | -1 | 'text' };
@@ -16,6 +18,8 @@ export const createIndexes = async () => {
         // Create indexes one by one to handle conflicts gracefully
         const indexConfigs: IndexConfig[] = [
             { key: { date: -1 }, name: 'date_desc' },
+            // The requests list pages newest-first by date, then id
+            { key: { date: -1, _id: -1 }, name: 'date_desc_id_desc' },
             { key: { date: -1, status: 1 }, name: 'date_desc_status_asc' },
             { key: { endpoint: 1, date: -1 }, name: 'endpoint_asc_date_desc' },
             { key: { status: 1, date: -1 }, name: 'status_asc_date_desc' },
@@ -42,6 +46,11 @@ export const createIndexes = async () => {
                 }
             }
         }
+
+        // Job records rely on a unique index to avoid duplicates; build it before jobs run.
+        await JobLog.createIndexes().catch((error: any) => console.error('Error creating job indexes:', error.message));
+        await Access.createIndexes().catch((error: any) => console.error('Error creating access log indexes:', error.message));
+        await AuthLimit.createIndexes().catch((error: any) => console.error('Error creating sign-in limit indexes:', error.message));
 
         console.log('Database index creation completed');
 

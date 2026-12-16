@@ -111,6 +111,22 @@ export const buildDateLabels = (window: string, diff: number): string[] => {
 };
 
 /**
+ * Hourly or daily UTC labels from `from` to `to`, matching the chart buckets.
+ */
+export const buildRangeLabels = (from: Date, to: Date, hourly: boolean): string[] => {
+	const start = new Date(from);
+	if (hourly) start.setUTCMinutes(0, 0, 0);
+	else start.setUTCHours(0, 0, 0, 0);
+	const step = hourly ? TIME_WINDOWS["1h"] : TIME_WINDOWS["24h"];
+	const labels: string[] = [];
+	for (let t = start.getTime(); t <= to.getTime(); t += step) {
+		const iso = new Date(t).toISOString();
+		labels.push(hourly ? `${iso.slice(0, 13)}:00` : iso.slice(0, 10));
+	}
+	return labels;
+};
+
+/**
  * Get pagination limits with safety constraints
  */
 export const getPaginationLimits = (page: unknown, limit: unknown): { maxLimit: number; maxPage: number } => {

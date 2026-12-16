@@ -10,6 +10,7 @@ import { RequestDetailPage } from './pages/RequestDetail';
 import { JobsPage, JobDetailPage } from './pages/Jobs';
 import { AlertsPage } from './pages/Alerts';
 import { SettingsPage } from './pages/Settings';
+import { AccessPage } from './pages/Access';
 import './styles.css';
 
 type Theme = 'system' | 'light' | 'dark';
@@ -40,6 +41,7 @@ const NAV = [
     { to: '/requests', label: 'Requests', icon: 'M4 6h16M4 12h16M4 18h10' },
     { to: '/jobs', label: 'Jobs', icon: 'M4 7h16v12H4zM9 7V4h6v3' },
     { to: '/alerts', label: 'Alerts', icon: 'M6 16V11a6 6 0 1112 0v5l2 2H4zM10 20h4' },
+    { to: '/access', label: 'Access log', icon: 'M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6zM9 12l2 2 4-4', admin: true },
     { to: '/settings', label: 'Settings', icon: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4' },
 ];
 
@@ -67,7 +69,7 @@ const Shell = ({ me, path, children }: { me: Me; path: string; children: Compone
                     <span>API Logs</span>
                 </div>
                 <nav class="nav" aria-label="Main">
-                    {NAV.map(n => (
+                    {NAV.filter(n => !(n as any).admin || me.role === 'admin').map(n => (
                         <Link key={n.to} to={n.to} class={`nav-link ${active(n.to) ? 'active' : ''}`}>
                             <Icon d={n.icon} />
                             <span>{n.label}</span>
@@ -157,6 +159,7 @@ const App = () => {
     else if (path === '/jobs') page = <JobsPage query={query} />;
     else if ((params = match('/jobs/:id', path))) page = <JobDetailPage id={params.id} />;
     else if (path === '/alerts') page = <AlertsPage me={me} />;
+    else if (path === '/access' && me.role === 'admin') page = <AccessPage query={query} />;
     else if (path === '/settings') page = <SettingsPage me={me} onMeChange={setMe} />;
     else if (path === '/home') {
         // v2 link

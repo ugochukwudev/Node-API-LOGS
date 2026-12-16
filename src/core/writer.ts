@@ -3,6 +3,7 @@ import ApiLog from '../models/apilogs.model';
 import { internalWarn, runOutsideCapture } from './capture';
 import { prepareBlob, PreparedBlob, storeBlobs } from './blobs';
 import { Redactor } from './redact';
+import { BodyRule, keepBody } from './bodies';
 
 /** A finished request as captured, before masking or storage. */
 export interface RawLogEntry {
@@ -18,16 +19,24 @@ export interface RawLogEntry {
     ip: string;
     date: Date;
     sessionLogs: string[];
+    /** Rough size held in memory (request content-length + captured response), for the buffer budget. */
+    approxBytes?: number;
 }
 
 export interface LogWriterOptions {
     redactor: Redactor;
+    /** Which body rule applies to a request, if any. */
+    bodyRule?: (url: string) => BodyRule | undefined;
     /** How often buffered logs are written. */
     flushIntervalMs?: number;
     /** Write early once this many logs are waiting. */
     maxBatch?: number;
     /** Hard cap on logs held in memory while the database is slow or down. */
     maxBuffer?: number;
+    /** Hard cap on the bytes those logs hold. Default 64 MB. */
+    maxBufferBytes?: number;
+    /** Largest request body kept, in bytes; bigger ones are cut. Default 1 MB. */
+    maxBodyBytes?: number;
     /** Whether the logs database is reachable right now. */
     isConnected?: () => boolean;
 }
@@ -50,30 +59,42 @@ export class LogWriter {
     private lastWarnAt = 0;
     private dropped = 0;
     redactor: Redactor;
+    bodyRule: (url: string) => BodyRule | undefined;
     readonly flushIntervalMs: number;
     readonly maxBatch: number;
     readonly maxBuffer: number;
+    readonly maxBufferBytes: number;
+    maxBodyBytes: number;
+    private bufferedBytes = 0;
     private readonly isConnected: () => boolean;
 
     constructor({
         redactor,
+        bodyRule = () => undefined,
         flushIntervalMs = 1000,
         maxBatch = 100,
         maxBuffer = 5000,
+        maxBufferBytes = 64 * 1024 * 1024,
+        maxBodyBytes = 1024 * 1024,
         isConnected = () => mongoose.connection.readyState === 1,
     }: LogWriterOptions) {
         this.redactor = redactor;
+        this.bodyRule = bodyRule;
         this.isConnected = isConnected;
         this.flushIntervalMs = flushIntervalMs;
         this.maxBatch = maxBatch;
         this.maxBuffer = maxBuffer;
+        this.maxBufferBytes = maxBufferBytes;
+        this.maxBodyBytes = maxBodyBytes;
     }
 
     enqueue(entry: RawLogEntry) {
-        if (this.buffer.length >= this.maxBuffer) {
+        const bytes = entry.approxBytes || 0;
+        if (this.buffer.length >= this.maxBuffer || this.bufferedBytes + bytes > this.maxBufferBytes) {
             this.drop(1, 'in-memory log buffer is full (database too slow?)');
             return;
         }
+        this.bufferedBytes += bytes;
         this.buffer.push(entry);
         if (this.buffer.length >= this.maxBatch) {
             runOutsideCapture(() => setImmediate(() => void this.flush()));
@@ -123,32 +144,42 @@ export class LogWriter {
     private async writeBatch() {
         if (!this.buffer.length) return;
         const batch = this.buffer.splice(0);
+        this.bufferedBytes = 0;
         if (!this.isConnected()) {
             this.drop(batch.length, 'logs database is not connected');
             return;
         }
         try {
             const blobs = new Map<string, PreparedBlob>();
-            const ref = (value: unknown) => {
-                const blob = prepareBlob(value);
+            const ref = (value: unknown, limit = Infinity) => {
+                let blob = prepareBlob(value);
                 if (!blob) return null;
+                // MongoDB refuses documents over 16 MB; a huge request body is cut instead of losing the log.
+                if (blob.size > limit) {
+                    const json = typeof value === 'string' ? value : JSON.stringify(value);
+                    blob = prepareBlob(`${json.slice(0, limit)}\n[TRUNCATED] request body over ${limit} bytes`)!;
+                }
                 blobs.set(blob.hash, blob);
                 return blob.hash;
             };
-            const docs = batch.map(e => ({
-                ...(e._id ? { _id: e._id } : {}),
-                method: e.method,
-                endpoint: this.redactor.url(e.endpoint),
-                status: e.status,
-                responseTime: e.responseTime,
-                // Masking runs before hashing, so real secrets are never stored or fingerprinted.
-                requestBodyRef: ref(this.redactor.body(e.requestBody)),
-                responseBodyRef: ref(this.redactor.body(e.responseBody)),
-                headersRef: ref(this.redactor.headers(e.headers)),
-                ip: e.ip,
-                date: e.date,
-                sessionLogs: e.sessionLogs,
-            }));
+            const docs = batch.map(e => {
+                const rule = this.bodyRule(e.endpoint);
+                return {
+                    ...(e._id ? { _id: e._id } : {}),
+                    method: e.method,
+                    endpoint: this.redactor.url(e.endpoint),
+                    status: e.status,
+                    responseTime: e.responseTime,
+                    // Per-route rules first (keep nothing / only some fields), then masking.
+                    // Masking runs before hashing, so real secrets are never stored or fingerprinted.
+                    requestBodyRef: ref(this.redactor.body(keepBody(rule?.request, e.requestBody)), this.maxBodyBytes),
+                    responseBodyRef: ref(this.redactor.body(keepBody(rule?.response, e.responseBody))),
+                    headersRef: ref(this.redactor.headers(e.headers)),
+                    ip: e.ip,
+                    date: e.date,
+                    sessionLogs: e.sessionLogs.map(line => this.redactor.text(line)),
+                };
+            });
             // Blobs first: a log must never point at a blob that isn't there yet.
             await storeBlobs(Array.from(blobs.values()));
             const saved = await ApiLog.insertMany(docs, { ordered: false });

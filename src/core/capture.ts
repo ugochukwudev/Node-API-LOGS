@@ -13,6 +13,8 @@ const asyncLocalStorage = new AsyncLocalStorage<CaptureStore>();
 
 // Safety cap: one runaway request can't grow its log buffer without bound.
 export const MAX_SESSION_LOGS = 500;
+/** Longest console line kept; also bounds the work of masking it. */
+export const MAX_LINE_CHARS = 16 * 1024;
 
 // Push a line into the CURRENT request's sessionLogs (if we're inside one).
 // Outside a request context getStore() is undefined and this is a no-op.
@@ -24,7 +26,8 @@ const capture = (prefix: string, text: string) => {
         store.sessionLogs.push(`[TRUNCATED] session log cap of ${MAX_SESSION_LOGS} lines reached`);
         return;
     }
-    store.sessionLogs.push(`${prefix} ${text}`);
+    const line = text.length > MAX_LINE_CHARS ? `${text.slice(0, MAX_LINE_CHARS)} [TRUNCATED] line over ${MAX_LINE_CHARS} characters` : text;
+    store.sessionLogs.push(`${prefix} ${line}`);
 };
 
 // Capture at the stream level, patched ONCE at module load. Everything a
@@ -149,11 +152,13 @@ export const captureResponseBody = (res: ServerResponse, maxBytes = DEFAULT_MAX_
         return (origEnd as any).call(this, chunk, ...rest);
     } as any;
 
-    return (): unknown => decodeBody(
+    const read = (): unknown => decodeBody(
         Buffer.concat(chunks),
         String(res.getHeader('content-type') || ''),
         String(res.getHeader('content-encoding') || ''),
         truncated,
         maxBytes
     );
+    /** Bytes captured so far (at most maxBytes). */
+    return Object.assign(read, { bytes: () => size });
 };

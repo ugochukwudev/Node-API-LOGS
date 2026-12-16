@@ -115,7 +115,10 @@ const ruleFields = (b: any) => {
 		minMs: num(b.minMs),
 		spikeCount: num(b.spikeCount),
 		spikeWindowMin: num(b.spikeWindowMin) ?? 5,
+		consecutiveCount: num(b.consecutiveCount),
+		notify: b.notify === "once" ? "once" : "interval",
 		cooldownMin: num(b.cooldownMin) ?? 15,
+		maxEmails: num(b.maxEmails),
 	};
 	if (!rule.name) return { error: "Give the alert a name" };
 	if (!rule.statuses && !rule.endpoint && !rule.minMs) return { error: "Choose at least one condition: status, endpoint or slow requests" };
@@ -124,6 +127,16 @@ const ruleFields = (b: any) => {
 	}
 	if (rule.minMs !== null && !(rule.minMs > 0)) return { error: "Slow requests threshold must be a positive number of ms" };
 	if (rule.spikeCount !== null && !(rule.spikeCount >= 2)) return { error: "An error spike needs at least 2 matches" };
+	if (rule.consecutiveCount !== null && !(Number.isInteger(rule.consecutiveCount) && rule.consecutiveCount >= 2 && rule.consecutiveCount <= 10000)) {
+		return { error: "\"In a row\" must be a whole number from 2 to 10000" };
+	}
+	if (rule.consecutiveCount !== null && rule.spikeCount !== null) return { error: "Choose either an error spike or in a row, not both" };
+	if (rule.consecutiveCount !== null && !rule.statuses && !rule.minMs) {
+		return { error: "In a row needs a status or slow-request condition, so successful responses can reset it" };
+	}
+	if (rule.maxEmails !== null && !(Number.isInteger(rule.maxEmails) && rule.maxEmails >= 1 && rule.maxEmails <= 1000)) {
+		return { error: "Email limit must be a whole number from 1 to 1000" };
+	}
 	if (!(rule.spikeWindowMin >= 1 && rule.spikeWindowMin <= 1440)) return { error: "Spike window must be 1–1440 minutes" };
 	if (!(rule.cooldownMin >= 1 && rule.cooldownMin <= 1440)) return { error: "Cooldown must be 1–1440 minutes" };
 	return { rule };

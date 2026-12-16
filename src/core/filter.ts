@@ -13,7 +13,7 @@ export interface RouteFilterOptions {
     internalPrefixes?: string[];
 }
 
-const pathOf = (url: string) => {
+export const pathOf = (url: string) => {
     const q = url.indexOf('?');
     return q === -1 ? url : url.slice(0, q);
 };
@@ -21,7 +21,7 @@ const pathOf = (url: string) => {
 const stripTrailingSlash = (path: string) =>
     path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 
-const matchesPattern = (path: string, pattern: RoutePattern) => {
+export const matchesPattern = (path: string, pattern: RoutePattern) => {
     if (pattern instanceof RegExp) return pattern.test(path);
     if (pattern.endsWith('*')) return path.startsWith(pattern.slice(0, -1));
     return stripTrailingSlash(path) === stripTrailingSlash(pattern);

@@ -5,7 +5,9 @@ import ApiLogBlob from '../models/apilogblob.model';
  * values come straight from query strings.
  */
 export interface LogSearchParams {
-    /** ISO date-time bounds */
+    /** A preset period ending now: 1h, 24h, 7d, 30d, 90d or all. Ignored when from/to are set. */
+    range?: string;
+    /** ISO date-time bounds (a custom range) */
     from?: string;
     to?: string;
     /** `404`, `5xx`, or a comma list mixing both: `401,403,5xx` */
@@ -28,15 +30,20 @@ export interface LogSearchParams {
 }
 
 export const SEARCH_PARAM_KEYS: (keyof LogSearchParams)[] = [
-    'from', 'to', 'status', 'method', 'endpoint', 'ip', 'minMs',
+    'range', 'from', 'to', 'status', 'method', 'endpoint', 'ip', 'minMs',
     'consoleText', 'requestText', 'responseText', 'jsonTarget', 'jsonPath', 'jsonValue',
 ];
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** Without a start date, the list shows the last 30 days... */
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** Callers that send no range or dates get the last 30 days... */
 export const DEFAULT_WINDOW_DAYS = 30;
-/** ...and text searches look at the last 7, so they stay fast. */
+/** ...or the last 7 for text searches, so they stay fast. The dashboard always sends a range. */
 export const DEFAULT_TEXT_WINDOW_DAYS = 7;
+
+export const RANGES: Record<string, number | null> = {
+    '1h': HOUR_MS, '24h': DAY_MS, '7d': 7 * DAY_MS, '30d': 30 * DAY_MS, '90d': 90 * DAY_MS, all: null,
+};
 /** Most stored bodies a single text or field search will match. */
 export const MAX_BLOB_MATCHES = 10000;
 
@@ -92,8 +99,8 @@ const jsonValueCandidates = (value: string): unknown[] => {
     return out;
 };
 
-const matchingBlobIds = async (query: Record<string, unknown>, from: Date) => {
-    const blobs = await ApiLogBlob.find({ ...query, lastSeenAt: { $gte: from } }, { _id: 1 })
+const matchingBlobIds = async (query: Record<string, unknown>, from?: Date) => {
+    const blobs = await ApiLogBlob.find(from ? { ...query, lastSeenAt: { $gte: from } } : query, { _id: 1 })
         .limit(MAX_BLOB_MATCHES)
         .lean();
     return blobs.map(b => b._id);
@@ -103,19 +110,35 @@ export interface LogQuery {
     filter: Record<string, any>;
     /** True when the query can't use the plain indexes (text, contains, body search). */
     usesText: boolean;
-    from: Date;
+    /** The dates covered; either may be missing (from the beginning / up to now). */
+    from?: Date;
+    to?: Date;
 }
+
+const isTextSearch = (params: LogSearchParams) =>
+    !!(params.consoleText || params.requestText || params.responseText || (params.jsonPath && params.jsonValue !== undefined));
+
+/**
+ * The dates a search covers. List, export, count and delete all use this, so
+ * deleting removes exactly what the list shows.
+ */
+export const resolveRange = (params: LogSearchParams, now = new Date()): { from?: Date; to?: Date } => {
+    const from = parseDate(params.from);
+    const to = parseDate(params.to);
+    if (from || to) return { from, to };
+    const span = params.range && params.range in RANGES
+        ? RANGES[params.range]
+        : (isTextSearch(params) ? DEFAULT_TEXT_WINDOW_DAYS : DEFAULT_WINDOW_DAYS) * DAY_MS;
+    return span === null ? {} : { from: new Date(now.getTime() - span) };
+};
 
 /** Build the MongoDB filter for ApiLog from search params. */
 export const buildLogQuery = async (params: LogSearchParams, now = new Date()): Promise<LogQuery> => {
-    const textSearch = !!(params.consoleText || params.requestText || params.responseText || (params.jsonPath && params.jsonValue !== undefined));
-    const usesText = textSearch || !!params.endpoint;
-    const windowDays = textSearch ? DEFAULT_TEXT_WINDOW_DAYS : DEFAULT_WINDOW_DAYS;
-    const from = parseDate(params.from) || new Date(now.getTime() - windowDays * DAY_MS);
-    const to = parseDate(params.to);
+    const usesText = isTextSearch(params) || !!params.endpoint;
+    const { from, to } = resolveRange(params, now);
 
     const and: Record<string, unknown>[] = [];
-    and.push({ date: to ? { $gte: from, $lte: to } : { $gte: from } });
+    if (from || to) and.push({ date: { ...(from && { $gte: from }), ...(to && { $lte: to }) } });
 
     const status = buildStatusQuery(params.status);
     if (status) and.push(status);
@@ -139,7 +162,8 @@ export const buildLogQuery = async (params: LogSearchParams, now = new Date()): 
         and.push(params.jsonTarget === 'response' ? { responseBodyRef: { $in: ids } } : { requestBodyRef: { $in: ids } });
     }
 
-    return { filter: and.length === 1 ? and[0] : { $and: and }, usesText, from };
+    const filter = and.length === 0 ? {} : and.length === 1 ? and[0] : { $and: and };
+    return { filter, usesText, from, to };
 };
 
 /** A problem with the search itself (shown to the user as a 400). */

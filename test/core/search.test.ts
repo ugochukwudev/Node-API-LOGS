@@ -78,9 +78,12 @@ describe("log search", () => {
 		expect(await endpointsFor({ jsonTarget: "response", jsonPath: "ok", jsonValue: "true" })).toEqual(["/webhooks/partner-x"]);
 	});
 
-	it("text searches default to the last 7 days", async () => {
+	it("text searches default to the last 7 days, unless a range is chosen", async () => {
 		const { from } = await buildLogQuery({ consoleText: "x" });
-		expect(Date.now() - from.getTime()).toBeLessThanOrEqual(7 * DAY + 1000);
+		expect(Date.now() - from!.getTime()).toBeLessThanOrEqual(7 * DAY + 1000);
+		const all = await buildLogQuery({ consoleText: "x", range: "all" });
+		expect(all.from).toBeUndefined();
+		expect(await endpointsFor({ consoleText: "", range: "all" })).toHaveLength(await ApiLog.countDocuments({}));
 	});
 
 	it("rejects unsafe JSON field paths", async () => {
