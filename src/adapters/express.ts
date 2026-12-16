@@ -3,6 +3,7 @@ import { getDashboardBasePath } from '../core/config';
 import { trackRequest, ipOf } from '../core';
 import { createRouteFilter, RoutePattern } from '../core/filter';
 import { initLogger, LoggerOptions } from '../core/setup';
+import { cleanIp } from '../core/client-ip';
 
 const expressMiddleware = (shouldLog: (url: string) => boolean) =>
     (req: Request, res: Response, next: NextFunction) => {
@@ -15,7 +16,8 @@ const expressMiddleware = (shouldLog: (url: string) => boolean) =>
             url: req.originalUrl,
             // Grab the ip up front: after a client abort the socket is already
             // destroyed by save time and req.ip/remoteAddress come back undefined.
-            ip: req.ip || ipOf(req),
+            // req.ip follows your `trust proxy` setting; never the raw first X-Forwarded-For value.
+            ip: cleanIp(req.ip) || ipOf(req),
             headers: req.headers,
             getBody: () => req.body,
         }, next);

@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import apiRoutes from '../routes/api';
 import authRoutes from '../routes/auth';
+import { clientIp } from '../core/client-ip';
 
 // Built by scripts/build-ui.mjs next to the compiled server code (dist/ui).
 export const UI_DIR = path.join(__dirname, '../ui');
@@ -55,9 +56,14 @@ const securityHeaders: express.RequestHandler = (req, res, next) => {
 /**
  * The whole dashboard (pages, API, sign-in) as one Express app that only
  * answers under `base`. Any framework can hand it raw Node requests.
+ * With `allowIp`, other addresses get a plain 404.
  */
-export const createDashboard = (base: string) => {
+export const createDashboard = (base: string, { allowIp }: { allowIp?: ((ip: string) => boolean) | null } = {}) => {
     const router = express.Router();
+    if (allowIp) {
+        // Outside the allowlist the dashboard doesn't exist: same answer as any unknown path.
+        router.use((req, res, next) => (allowIp(clientIp(req)) ? next() : res.status(404).type('text').send('Not Found')));
+    }
     router.use(securityHeaders);
     router.use(cookieParser());
     router.use('/api', apiRoutes);

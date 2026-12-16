@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import ApiLog from '../models/apilogs.model';
 import JobLog from '../models/joblog.model';
+import { Access, AuthLimit } from '../models/access.model';
 
 // Define index types for better TypeScript support
 type IndexKey = { [key: string]: 1 | -1 | 'text' };
@@ -48,6 +49,8 @@ export const createIndexes = async () => {
 
         // Job records rely on a unique index to avoid duplicates; build it before jobs run.
         await JobLog.createIndexes().catch((error: any) => console.error('Error creating job indexes:', error.message));
+        await Access.createIndexes().catch((error: any) => console.error('Error creating access log indexes:', error.message));
+        await AuthLimit.createIndexes().catch((error: any) => console.error('Error creating sign-in limit indexes:', error.message));
 
         console.log('Database index creation completed');
 

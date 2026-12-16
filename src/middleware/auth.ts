@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { getDashboardBasePath, getJwtSecret } from '../core/config';
+import mongoose from 'mongoose';
+import User from '../models/user.model';
+import { canExportEmail, getDashboardBasePath, getJwtSecret } from '../core/config';
 
 export const SESSION_COOKIE = 'token';
 export const PENDING_COOKIE = 'logs_pending';
@@ -20,8 +22,8 @@ const cookieOptions = (req: Request, maxAgeS: number) => ({
 });
 
 /** Full dashboard session, only issued after the authenticator code. */
-export const issueSession = (req: Request, res: Response, user: { _id: unknown; role: string }) => {
-    const token = jwt.sign({ id: String(user._id), role: user.role, purpose: 'session' }, getJwtSecret(), { expiresIn: SESSION_TTL_S });
+export const issueSession = (req: Request, res: Response, user: { _id: unknown; role: string; email?: string }) => {
+    const token = jwt.sign({ id: String(user._id), role: user.role, email: user.email, purpose: 'session' }, getJwtSecret(), { expiresIn: SESSION_TTL_S });
     res.clearCookie(PENDING_COOKIE, { path: getDashboardBasePath() });
     res.cookie(SESSION_COOKIE, token, cookieOptions(req, SESSION_TTL_S));
 };
@@ -44,14 +46,25 @@ export const verifyToken = (req: Request, res: Response, next: NextFunction) => 
     if (!token) return reject('Unauthorized');
 
     try {
-        const decoded = jwt.verify(token, getJwtSecret()) as { id: string; role: string; purpose?: string };
+        const decoded = jwt.verify(token, getJwtSecret()) as { id: string; role: string; email?: string; purpose?: string };
         // Pending (password-only) tokens and pre-v3 tokens never open the dashboard.
         if (decoded.purpose !== 'session') return reject('Invalid token');
-        req.user = { id: decoded.id, role: decoded.role };
+        req.user = { id: decoded.id, role: decoded.role, email: decoded.email };
         next();
     } catch (error) {
         return reject('Invalid token');
     }
+};
+
+/** Sets req.user when there's a valid session, and never refuses (sign-out uses it). */
+export const optionalSession = (req: Request, _res: Response, next: NextFunction) => {
+    try {
+        const decoded = jwt.verify(req.cookies?.[SESSION_COOKIE] || '', getJwtSecret()) as { id: string; role: string; email?: string; purpose?: string };
+        if (decoded.purpose === 'session') req.user = { id: decoded.id, role: decoded.role, email: decoded.email };
+    } catch {
+        /* signed out already */
+    }
+    next();
 };
 
 export const requirePending = (stage: PendingStage) => (req: Request, res: Response, next: NextFunction) => {
@@ -67,6 +80,18 @@ export const requirePending = (stage: PendingStage) => (req: Request, res: Respo
     } catch {
         return res.status(401).json({ message: 'Sign in again' });
     }
+};
+
+/** Exports: only the people in `exporters` (by default, the first admin). */
+export const requireExporter = async (req: Request, res: Response, next: NextFunction) => {
+    let email = req.user?.email;
+    if (!email && req.user?.id && mongoose.isValidObjectId(req.user.id)) {
+        email = (await User.findById(req.user.id, { email: 1 }).lean().catch(() => null))?.email;
+    }
+    if (!canExportEmail(email)) {
+        return res.status(403).json({ message: 'Only the account owner can export logs. Ask them to add you to the exporters list in the logger config.' });
+    }
+    next();
 };
 
 export const requireAdmin = (req: Request, res: Response, next: NextFunction) => {

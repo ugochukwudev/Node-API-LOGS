@@ -4,7 +4,7 @@ import request from "supertest";
 import jwt from "jsonwebtoken";
 import apiRoutes from "../../src/routes/api";
 import ApiLog from "../../src/models/apilogs.model";
-import { getJwtSecret } from "../../src/core/config";
+import { getJwtSecret, setAdmins } from "../../src/core/config";
 import { writeLogs } from "../helpers/write-logs";
 import { trackJob } from "../../src/jobs";
 
@@ -12,8 +12,9 @@ const app = express();
 app.use(cookieParser());
 app.use("/logs/api", apiRoutes);
 
-const session = (role: "admin" | "dev") =>
-	`token=${jwt.sign({ id: "000000000000000000000001", role, purpose: "session" }, getJwtSecret(), { expiresIn: "1h" })}`;
+const session = (role: "admin" | "dev", email = role === "admin" ? "owner@x.com" : "dev@x.com") =>
+	`token=${jwt.sign({ id: "000000000000000000000001", role, email, purpose: "session" }, getJwtSecret(), { expiresIn: "1h" })}`;
+setAdmins(["owner@x.com", "second@x.com"]);
 
 describe("data routes", () => {
 	beforeEach(async () => {
@@ -26,7 +27,7 @@ describe("data routes", () => {
 	it("exports filtered logs as a download", async () => {
 		const res = await request(app)
 			.get("/logs/api/export?format=jsonl&endpoint=partner")
-			.set("Cookie", session("dev"))
+			.set("Cookie", session("admin"))
 			.expect(200);
 		expect(res.headers["content-disposition"]).toMatch(/attachment; filename="api-logs-\d+\.jsonl"/);
 		const lines = res.text.trim().split("\n").map((l) => JSON.parse(l));
@@ -35,7 +36,7 @@ describe("data routes", () => {
 	});
 
 	it("rejects unknown formats and requires sign-in", async () => {
-		await request(app).get("/logs/api/export?format=pdf").set("Cookie", session("dev")).expect(400);
+		await request(app).get("/logs/api/export?format=pdf").set("Cookie", session("admin")).expect(400);
 		await request(app).get("/logs/api/export?format=csv").expect(401);
 	});
 

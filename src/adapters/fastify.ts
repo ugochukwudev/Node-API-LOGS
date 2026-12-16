@@ -2,6 +2,7 @@ import { IncomingMessage, ServerResponse } from 'http';
 import { trackRequest } from '../core';
 import { isDashboardUrl } from '../dashboard/server';
 import { initLogger, LoggerOptions } from '../core/setup';
+import { CLIENT_IP, cleanIp } from '../core/client-ip';
 
 // Typed loosely so the package doesn't depend on fastify's types.
 interface FastifyLike {
@@ -33,6 +34,8 @@ export const fastifyLogger = (fastify: FastifyLike, options: LoggerOptions, done
         if (isDashboardUrl(url, base)) {
             // The dashboard handles the raw request itself.
             reply.hijack();
+            // Fastify's ip follows its trustProxy setting; the raw request doesn't know it.
+            (request.raw as any)[CLIENT_IP] = request.ip;
             (dashboard as unknown as (req: IncomingMessage, res: ServerResponse, next: () => void) => void)(
                 request.raw, reply.raw, notFound(reply.raw)
             );
@@ -42,7 +45,7 @@ export const fastifyLogger = (fastify: FastifyLike, options: LoggerOptions, done
         trackRequest(reply.raw, {
             method: request.method,
             url,
-            ip: request.ip,
+            ip: cleanIp(request.ip) || 'unknown',
             headers: request.headers,
             // Fastify parses the body after this hook; it's read when the response is done.
             getBody: () => request.body,

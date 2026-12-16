@@ -323,12 +323,13 @@ const OldLogsSection = () => {
                     <strong>What masking changes</strong>
                     <p>In each log saved before v3:</p>
                     <ul class="list">
-                        <li>Secret fields in request and response bodies, such as <code>password</code>, <code>token</code>, <code>apiKey</code>, <code>otp</code>, <code>pin</code>, <code>cvv</code>, any you added in <code>redact</code> and any extra fields you enter when you start, become <code>********</code>.</li>
+                        <li>Secret fields in request and response bodies, such as <code>password</code>, <code>token</code>, <code>apiKey</code>, <code>otp</code>, <code>pin</code>, <code>cvv</code>, the masked fields above and any extra fields you enter when you start, become <code>********</code>. Names match whole words, so <code>password</code> also covers <code>newPassword</code> and <code>pin</code> covers <code>transactionPin</code>.</li>
                         <li>The <code>Authorization</code>, <code>Cookie</code>, <code>Set-Cookie</code> and <code>X-API-Key</code> headers become <code>********</code>.</li>
                         <li>Secrets in URLs, like <code>?token=…</code>, become <code>********</code>.</li>
+                        <li>Secrets in console output, like <code>password=…</code>, bearer tokens, JWTs and passwords in connection strings, become <code>********</code>.</li>
                         <li>Bodies move to the store-once format, so identical bodies are kept once and the database gets smaller.</li>
                     </ul>
-                    <p><strong>Unchanged:</strong> emails and every other field, the URL path, status, timing, dates, IP, console output, and the Overview charts.</p>
+                    <p><strong>Unchanged:</strong> emails and every other field, the URL path, status, timing, dates, IP, and the Overview charts.</p>
                     <p class="muted">The original values are overwritten in your database and can't be recovered. Logs saved by v3 are already masked and aren't touched.</p>
                 </Help>
             }
@@ -489,7 +490,9 @@ const MaskedFieldsSection = () => {
                 <Help label="How masking works">
                     <strong>How masking works</strong>
                     <p>Before a log is saved, any field with one of these names becomes <code>********</code>, at any depth and inside arrays, in request bodies, response bodies, headers and URL query strings. Empty values stay empty.</p>
-                    <p>Names match whole field names, ignoring case, <code>_</code> and <code>-</code>: <code>passCode</code>, <code>pass_code</code> and <code>PASS-CODE</code> are the same field, but <code>passcode</code> doesn't match <code>password</code>.</p>
+                    <p>A name matches whole words in a field's name, ignoring case, <code>_</code> and <code>-</code>: <code>password</code> also masks <code>newPassword</code> and <code>confirm_password</code>, and <code>pin</code> masks <code>transactionPin</code> and <code>pins</code>, but not <code>shipping</code> or <code>spinner</code>.</p>
+                    <p>Use dots for one exact place: <code>deviceInfo.uniqueId</code> masks <code>uniqueId</code> only inside <code>deviceInfo</code>. Yes/no values (<code>hasPin: true</code>) are kept.</p>
+                    <p>Console output is masked too: <code>password=…</code>, <code>"token": "…"</code>, bearer tokens, JWTs and passwords inside connection strings.</p>
                     <p>Changes apply to new logs straight away on this server and within {d.refreshSeconds} seconds on your other servers. Logs already saved don't change; for logs from before v3, use "Secrets in logs from before v3" below.</p>
                     <p class="muted">Fields set with the <code>redact</code> option in your code are shown too, and can only be changed in code.</p>
                 </Help>

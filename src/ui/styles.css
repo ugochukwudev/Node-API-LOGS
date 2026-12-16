@@ -418,3 +418,8 @@ select.input { padding-right: 28px; }
     .url-cell { width: auto; max-width: 160px; }
     .stat-value { font-size: 20px; }
 }
+
+/* Access log */
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.link-btn:hover { text-decoration: underline; }
+.access-flag { margin-left: 6px; }

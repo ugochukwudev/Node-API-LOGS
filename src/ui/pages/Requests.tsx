@@ -105,7 +105,7 @@ export const RequestsPage = ({ me, query }: { me: Me; query: URLSearchParams }) 
     }, [appliedKey]);
 
     const list = useData(() => api(`/api/logs${qs({ ...apiFilters(applied), before, after, limit: PAGE_SIZE })}`), [appliedKey]);
-    const formats = useData(() => api('/api/export/formats'), []);
+    const formats = useData(() => (me.canExport ? api('/api/export/formats') : Promise.resolve(null)), []);
 
     const set = (k: FilterKey, v: string) => setDraft(d => ({ ...d, [k]: v }));
     const apply = (f: Filters) => {
@@ -134,31 +134,33 @@ export const RequestsPage = ({ me, query }: { me: Me; query: URLSearchParams }) 
             <div class="page-head">
                 <h1>Requests</h1>
                 <div class="row">
-                    <details class="menu">
-                        <summary class="btn">Export</summary>
-                        <div class="menu-list" role="menu">
-                            {(formats.data?.formats || [{ format: 'csv', available: true }, { format: 'xlsx', available: true }, { format: 'jsonl', available: true }]).map((f: any) =>
-                                f.available ? (
-                                    <a
-                                        key={f.format}
-                                        role="menuitem"
-                                        href={exportHref(f.format)}
-                                        download
-                                        onClick={e => {
-                                            (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
-                                            const n = list.data && !list.data.estimated ? `${num(list.data.total)} requests` : 'the matching requests';
-                                            toast(`Exporting ${n}. The file appears in your browser's downloads; large exports can take a few minutes.`);
-                                        }}
-                                    >
-                                        {{ csv: 'CSV (Excel, Sheets)', xlsx: 'Excel (.xlsx)', sqlite: 'SQLite database', jsonl: 'JSON Lines' }[f.format as string] || f.format}
-                                    </a>
-                                ) : (
-                                    <span key={f.format} class="menu-disabled" title="Needs Node.js 22.5 or newer on the server">SQLite (needs Node 22.5+)</span>
-                                )
-                            )}
-                            <p class="menu-note">Exports everything matching the current filters.</p>
-                        </div>
-                    </details>
+                    {me.canExport && (
+                        <details class="menu">
+                            <summary class="btn">Export</summary>
+                            <div class="menu-list" role="menu">
+                                {(formats.data?.formats || [{ format: 'csv', available: true }, { format: 'xlsx', available: true }, { format: 'jsonl', available: true }]).map((f: any) =>
+                                    f.available ? (
+                                        <a
+                                            key={f.format}
+                                            role="menuitem"
+                                            href={exportHref(f.format)}
+                                            download
+                                            onClick={e => {
+                                                (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
+                                                const n = list.data && !list.data.estimated ? `${num(list.data.total)} requests` : 'the matching requests';
+                                                toast(`Exporting ${n}. The file appears in your browser's downloads; large exports can take a few minutes.`);
+                                            }}
+                                        >
+                                            {{ csv: 'CSV (Excel, Sheets)', xlsx: 'Excel (.xlsx)', sqlite: 'SQLite database', jsonl: 'JSON Lines' }[f.format as string] || f.format}
+                                        </a>
+                                    ) : (
+                                        <span key={f.format} class="menu-disabled" title="Needs Node.js 22.5 or newer on the server">SQLite (needs Node 22.5+)</span>
+                                    )
+                                )}
+                                <p class="menu-note">Exports everything matching the current filters. Exports are recorded in the access log.</p>
+                            </div>
+                        </details>
+                    )}
                     {me.role === 'admin' && (
                         <>
                             <button class="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>Delete matching…</button>

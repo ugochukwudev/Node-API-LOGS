@@ -8,12 +8,12 @@ Request logging, queued-job tracking, email alerts and a secure dashboard for No
 </picture>
 
 - **Every request, in full**: method, URL, status, duration, IP, headers, request and response bodies, and whatever your code logged to the console while handling it.
-- **Secrets never stored**: passwords, tokens, PINs, API keys and auth headers become `********`. Add your own fields from the dashboard.
+- **Secrets never stored**: passwords, tokens, PINs, API keys and auth headers become `********`, including `newPassword` or `transactionPin` and console output. Add your own fields from the dashboard, or keep no body at all on routes like KYC.
 - **Search anything**: date range, status (`5xx`, `401,403`), URL text, console output, body text, or a JSON field such as `event = order.paid`.
 - **Queued jobs**: see each job's payload, result or error, console output, and the request that queued it.
 - **Email alerts that don't flood you**: on the first error, N failures in a row, or a spike, with a limit on how many emails a problem can send.
 - **Your data, readable forever**: export to CSV, Excel, SQLite or JSON Lines. Nothing is deleted unless you choose to.
-- **Secure dashboard**: email, password and an authenticator app (2FA) for everyone, invite links, light and dark themes.
+- **Secure dashboard**: email, password and an authenticator app (2FA) for everyone, an access log of who viewed and exported what, owner-only exports, an optional IP allowlist, light and dark themes.
 
 ## Supported
 
@@ -161,17 +161,19 @@ The **Overview** page shows totals, error rate, average response time, requests 
 
 ## What gets masked
 
-Before anything is saved, these become `********` in request bodies, response bodies, headers and URL query strings, at any depth and inside arrays. Empty values stay empty, so you can still tell "not sent" from "sent". Emails and everything else are kept.
+Before anything is saved, these become `********` in request bodies, response bodies, headers and URL query strings, at any depth and inside arrays. Empty values stay empty, so you can still tell "not sent" from "sent", and yes/no values (`hasPin: true`) are kept. Emails and everything else are kept.
 
-**Fields:** `password`, `passwd`, `pwd`, `secret`, `token`, `accessToken`, `refreshToken`, `apiKey`, `authorization`, `cookie`, `otp`, `pin`, `cvv`, `cardNumber`, `ssn`
+**Fields:** `password`, `passwd`, `pwd`, `passcode`, `passphrase`, `secret`, `token`, `apiKey`, `authorization`, `cookie`, `otp`, `totp`, `pin`, `cvv`, `cardNumber`, `ssn`, `privateKey`, `mnemonic`, `seedPhrase`
 **Headers:** `Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`
 
+**Names match whole words** in a field's name, ignoring case, `_` and `-`. `password` also masks `newPassword`, `confirm_password` and `passwords`; `pin` masks `transactionPin` and `newPin`; `token` masks `accessToken` and `fcmToken`. Words that merely contain the letters are left alone: `pin` doesn't touch `shipping` or `spinner`, and `pass` isn't a rule, so `passport` is kept.
+
 ```json
-// sent:   { "email": "ada@company.com", "password": "hunter2", "otp": "" }
-// stored: { "email": "ada@company.com", "password": "********", "otp": "" }
+// sent:   { "email": "ada@company.com", "newPassword": "hunter2", "transactionPin": "1234", "otp": "" }
+// stored: { "email": "ada@company.com", "newPassword": "********", "transactionPin": "********", "otp": "" }
 ```
 
-**Add your own fields in the dashboard.** In **Settings → Masked fields**, admins type names like `passcode, bvn, nin`, or switch built-in ones off. Changes apply to new logs straight away, and within 30 seconds on your other servers, with no redeploy. Names match whole field names and ignore case, `_` and `-`: `passCode` and `pass_code` are the same field, but `passcode` doesn't match `password`.
+**Add your own fields in the dashboard.** In **Settings → Masked fields**, admins type names like `bvn, nin, qrcode, signedUrl`, or switch built-in ones off. Changes apply to new logs straight away, and within 30 seconds on your other servers, with no redeploy. Use dots for one exact place: `deviceInfo.uniqueId` masks `uniqueId` only inside `deviceInfo`. To keep a single field a word catches (say `tokenType`), switch just that name off.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/masked-fields-dark.png">
@@ -184,7 +186,25 @@ You can also set them in code; the dashboard shows these as "in code":
 createExpressLogger({ ..., redact: { add: ['bvn', 'nin'], remove: ['pin'] } });
 ```
 
-Console output is stored as written, so avoid logging secrets yourself.
+**Console output is masked too**, by pattern: `password=…`, `"token": "…"`, `{ pin: '1234' }`, `?token=…`, bearer tokens, JWTs (`eyJ…`) and passwords inside connection strings (`mongodb://user:…@`). Free text can't be masked perfectly, so still avoid logging secrets.
+
+### Keeping less on sensitive routes
+
+Masking hides named fields; some routes carry personal data that has no single secret field (BVN, NIN, addresses, KYC documents, bank details). For those, keep no body, or only the fields you list:
+
+```js
+createExpressLogger({
+  ...,
+  bodies: [
+    // Nothing from sign-in, KYC or card routes
+    { routes: ['/api/auth/*', '/api/kyc/*', '/api/cards/*'], request: 'none', response: 'none' },
+    // Only these fields from money routes (dots reach inside objects and arrays)
+    { routes: ['/api/transfers*'], request: ['amount', 'currency'], response: ['status', 'data.reference'] },
+  ],
+});
+```
+
+Routes use the same patterns as `specifics`: exact paths, prefixes ending in `*`, or `RegExp`s; the first matching rule wins. The request is still logged (method, URL, status, timing, IP, headers, console output), and its body shows `[not kept for this route]`. What is kept is masked as usual.
 
 ## Queued jobs
 
@@ -260,7 +280,8 @@ A **daily summary** email (yesterday's requests, errors and slowest endpoints) c
 
 ## Your data
 
-- **Export**: on **Requests**, filter, then **Export** as CSV (Excel/Sheets), Excel (.xlsx, up to 100,000 rows), SQLite (one file you can query with SQL; needs Node 22.5+ on the server) or JSON Lines. These are open formats you can read without this package. Downloads start at once and appear in your browser's downloads.
+- **Export** (account owner only): on **Requests**, filter, then **Export** as CSV (Excel/Sheets), Excel (.xlsx, up to 100,000 rows), SQLite (one file you can query with SQL; needs Node 22.5+ on the server) or JSON Lines. These are open formats you can read without this package. Downloads start at once and appear in your browser's downloads. An export is a full copy of your logs, so only the first email in `admins` can export, unless you list others in `exporters`. Every export, and every refused one, is in the access log.
+- **Access log**: admins see who signed in (and who failed or was blocked), viewed or searched requests, opened a request or job, exported, deleted or changed settings, when, and from which IP, in **Access log**. Nothing in the dashboard can delete it; entries expire after 365 days.
 - **Delete**: admins filter on **Requests** and choose **Delete matching**. It deletes exactly what the list shows (date range plus filters) and tells you how many first. Hourly totals are saved, so Overview charts keep their history. Nothing is ever deleted automatically.
 - **Hourly totals** can be deleted too, in **Settings → Stored data**.
 - **Logs from before v3** stored secrets as sent. Admins can mask them with **Settings → Secrets in logs from before v3**. It runs in the background, shows its progress, and can't be undone, so export first if you need the originals.
@@ -278,6 +299,9 @@ A **daily summary** email (yesterday's requests, errors and slowest endpoints) c
 | `specifics` | none | Never log these paths: exact (`'/health'`), prefix (`'/internal/*'`) or `RegExp`. The query string is ignored. |
 | `redact` | built-in list | `{ add: ['bvn'], remove: ['pin'] }`. Easier: **Settings → Masked fields**. |
 | `maxBodyBytes` | `1048576` (1 MB) | Largest response body kept per request. Longer bodies are cut and marked `[TRUNCATED]`. |
+| `bodies` | keep all (masked) | Per-route rules: `[{ routes: ['/api/kyc/*'], request: 'none', response: ['status'] }]`. See [Keeping less on sensitive routes](#keeping-less-on-sensitive-routes). |
+| `exporters` | first email in `admins` | Emails allowed to export logs. |
+| `dashboardIps` | `node_api_logger_dashboardIps` env, else anyone | Only these IPs or CIDR ranges can open the dashboard (`['203.0.113.7', '10.0.0.0/8']`); everyone else gets a 404. |
 | `alerts.sendEmail` | none | Send alert emails with your own function (see [Alerts](#alerts)). |
 
 ## Server commands
@@ -300,7 +324,10 @@ Logging adds no database work to your requests. Logs are buffered and written in
 ## Security
 
 - Email, password and authenticator code for every user. A password alone opens nothing.
-- 5 wrong attempts lock an account for 15 minutes. Each code works once. Backup codes are stored as hashes.
+- 5 wrong passwords or codes lock an account for 15 minutes. Separately, 20 failed sign-in steps from one IP (across any accounts) block that IP for 15 minutes, on every server. Each code works once. Backup codes are stored as hashes.
+- The access log records every sign-in, failed attempt, view, search, export, delete and settings change, with the IP and the raw `X-Forwarded-For` header.
+- Exports are for the account owner only by default. Optionally, `dashboardIps` hides the dashboard from every address but yours.
+- IPs come from your framework (Express `req.ip`, Fastify `request.ip`), so they follow your `trust proxy` setting and are never the first, client-supplied `X-Forwarded-For` value. Set `trust proxy` to the number of proxies in front of you, not `true`. The full header is still stored with each request.
 - Admins come from config. Invite and setup links are single-use, expire after 24 hours, and only their hashes are stored.
 - Session cookies are `HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS, and scoped to the dashboard path. Behind a proxy, enable Express `trust proxy`.
 - The dashboard sends a strict Content-Security-Policy and refuses to be framed. Logged values are always rendered as text.

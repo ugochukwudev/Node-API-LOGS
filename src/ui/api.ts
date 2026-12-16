@@ -45,4 +45,6 @@ export interface Me {
     email: string;
     role: 'admin' | 'dev';
     backupCodesLeft: number;
+    /** Exports are for the account owner (or the `exporters` list) only. */
+    canExport?: boolean;
 }

@@ -59,6 +59,20 @@ export const isAdminEmail = (email: unknown) => admins.includes(normalizeEmail(e
 
 export const getAdmins = () => admins;
 
+let exporters: string[] | null = null;
+
+/**
+ * Who may export logs. An export is a full copy of the logs, so by default only
+ * the first email in `admins` (the account owner) can.
+ */
+export const setExporters = (list?: string[]) => {
+    exporters = list ? Array.from(new Set(list.map(normalizeEmail).filter(Boolean))) : null;
+};
+
+export const getExporters = () => exporters ?? admins.slice(0, 1);
+
+export const canExportEmail = (email: unknown) => !!email && getExporters().includes(normalizeEmail(email));
+
 export const ENCRYPTION_KEY_ENV = 'node_api_logger_encryptionKey';
 let encryptionKey: Buffer | null = null;
 
