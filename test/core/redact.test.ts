@@ -91,4 +91,56 @@ describe("createRedactor", () => {
 		expect(r.url("/reset?token=&x=1")).toBe("/reset?token=&x=1");
 		expect(r.url("/plain")).toBe("/plain");
 	});
+
+	it("matches whole words inside a field name", () => {
+		expect(
+			r.body({
+				newPassword: "a", confirm_password: "b", transactionPin: "1234", newPin: "9999",
+				totp: "123456", fcmToken: "t", clientSecret: "s", pins: ["1", "2"], passcode: "p",
+			})
+		).toEqual({
+			newPassword: MASK, confirm_password: MASK, transactionPin: MASK, newPin: MASK,
+			totp: MASK, fcmToken: MASK, clientSecret: MASK, pins: MASK, passcode: MASK,
+		});
+	});
+
+	it("does not mask words that merely contain a secret word", () => {
+		const input = { shipping: "DHL", spinner: 1, pinned: "yes", passport: "A1", bypassed: "no", topic: "x" };
+		expect(r.body(input)).toEqual(input);
+	});
+
+	it("keeps yes/no values", () => {
+		expect(r.body({ hasPin: true, otpVerified: false })).toEqual({ hasPin: true, otpVerified: false });
+	});
+
+	it("masks a dotted path exactly, and words added by name", () => {
+		const custom = createRedactor({ add: ["deviceInfo.uniqueId", "qrcode", "signedUrl"] });
+		expect(
+			custom.body({
+				deviceInfo: { uniqueId: "dev-1", model: "Pixel" },
+				other: { uniqueId: "keep" },
+				data: { QRCode: "data:image/png", signedURL: "https://s3/x?sig=1" },
+			})
+		).toEqual({
+			deviceInfo: { uniqueId: MASK, model: "Pixel" },
+			other: { uniqueId: "keep" },
+			data: { QRCode: MASK, signedURL: MASK },
+		});
+	});
+
+	it("removing one exact field keeps the rest of its word masked", () => {
+		const custom = createRedactor({ remove: ["tokenType"] });
+		expect(custom.body({ tokenType: "Bearer", accessToken: "x" })).toEqual({ tokenType: "Bearer", accessToken: MASK });
+	});
+
+	it("masks secrets in console text", () => {
+		expect(r.text("login password=hunter2 user=ada")).toBe(`login password=${MASK} user=ada`);
+		expect(r.text(`{"newPassword":"x","email":"a@b.c"}`)).toBe(`{"newPassword":"${MASK}","email":"a@b.c"}`);
+		expect(r.text("{ transactionPin: '1234', amount: 50 }")).toBe(`{ transactionPin: '${MASK}', amount: 50 }`);
+		expect(r.text("GET /reset?token=abc&page=2")).toBe(`GET /reset?token=${MASK}&page=2`);
+		expect(r.text("connect mongodb+srv://app:S3cret@cluster0.x.net/db")).toBe(`connect mongodb+srv://app:${MASK}@cluster0.x.net/db`);
+		expect(r.text("auth Bearer abcdefghijklmnop")).toBe(`auth Bearer ${MASK}`);
+		expect(r.text("jwt eyJhbGciOi.eyJzdWIiOjF9.sig_part")).toBe(`jwt ${MASK}`);
+		expect(r.text("hasPin: true, shipping=DHL")).toBe("hasPin: true, shipping=DHL");
+	});
 });

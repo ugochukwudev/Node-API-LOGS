@@ -3,6 +3,7 @@ import ApiLog from '../models/apilogs.model';
 import { internalWarn, runOutsideCapture } from './capture';
 import { prepareBlob, PreparedBlob, storeBlobs } from './blobs';
 import { Redactor } from './redact';
+import { BodyRule, keepBody } from './bodies';
 
 /** A finished request as captured, before masking or storage. */
 export interface RawLogEntry {
@@ -22,6 +23,8 @@ export interface RawLogEntry {
 
 export interface LogWriterOptions {
     redactor: Redactor;
+    /** Which body rule applies to a request, if any. */
+    bodyRule?: (url: string) => BodyRule | undefined;
     /** How often buffered logs are written. */
     flushIntervalMs?: number;
     /** Write early once this many logs are waiting. */
@@ -50,6 +53,7 @@ export class LogWriter {
     private lastWarnAt = 0;
     private dropped = 0;
     redactor: Redactor;
+    bodyRule: (url: string) => BodyRule | undefined;
     readonly flushIntervalMs: number;
     readonly maxBatch: number;
     readonly maxBuffer: number;
@@ -57,12 +61,14 @@ export class LogWriter {
 
     constructor({
         redactor,
+        bodyRule = () => undefined,
         flushIntervalMs = 1000,
         maxBatch = 100,
         maxBuffer = 5000,
         isConnected = () => mongoose.connection.readyState === 1,
     }: LogWriterOptions) {
         this.redactor = redactor;
+        this.bodyRule = bodyRule;
         this.isConnected = isConnected;
         this.flushIntervalMs = flushIntervalMs;
         this.maxBatch = maxBatch;
@@ -135,20 +141,24 @@ export class LogWriter {
                 blobs.set(blob.hash, blob);
                 return blob.hash;
             };
-            const docs = batch.map(e => ({
-                ...(e._id ? { _id: e._id } : {}),
-                method: e.method,
-                endpoint: this.redactor.url(e.endpoint),
-                status: e.status,
-                responseTime: e.responseTime,
-                // Masking runs before hashing, so real secrets are never stored or fingerprinted.
-                requestBodyRef: ref(this.redactor.body(e.requestBody)),
-                responseBodyRef: ref(this.redactor.body(e.responseBody)),
-                headersRef: ref(this.redactor.headers(e.headers)),
-                ip: e.ip,
-                date: e.date,
-                sessionLogs: e.sessionLogs,
-            }));
+            const docs = batch.map(e => {
+                const rule = this.bodyRule(e.endpoint);
+                return {
+                    ...(e._id ? { _id: e._id } : {}),
+                    method: e.method,
+                    endpoint: this.redactor.url(e.endpoint),
+                    status: e.status,
+                    responseTime: e.responseTime,
+                    // Per-route rules first (keep nothing / only some fields), then masking.
+                    // Masking runs before hashing, so real secrets are never stored or fingerprinted.
+                    requestBodyRef: ref(this.redactor.body(keepBody(rule?.request, e.requestBody))),
+                    responseBodyRef: ref(this.redactor.body(keepBody(rule?.response, e.responseBody))),
+                    headersRef: ref(this.redactor.headers(e.headers)),
+                    ip: e.ip,
+                    date: e.date,
+                    sessionLogs: e.sessionLogs.map(line => this.redactor.text(line)),
+                };
+            });
             // Blobs first: a log must never point at a blob that isn't there yet.
             await storeBlobs(Array.from(blobs.values()));
             const saved = await ApiLog.insertMany(docs, { ordered: false });

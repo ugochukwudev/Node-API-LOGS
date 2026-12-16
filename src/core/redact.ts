@@ -1,8 +1,8 @@
 export const MASK = '********';
 
 export const DEFAULT_SENSITIVE_FIELDS = [
-    'password', 'passwd', 'pwd', 'secret', 'token', 'accessToken', 'refreshToken',
-    'apiKey', 'authorization', 'cookie', 'otp', 'pin', 'cvv', 'cardNumber', 'ssn',
+    'password', 'passwd', 'pwd', 'passcode', 'passphrase', 'secret', 'token', 'apiKey', 'authorization', 'cookie',
+    'otp', 'totp', 'pin', 'cvv', 'cardNumber', 'ssn', 'privateKey', 'mnemonic', 'seedPhrase',
 ];
 
 export const DEFAULT_SENSITIVE_HEADERS = ['authorization', 'cookie', 'set-cookie', 'x-api-key'];
@@ -18,6 +18,8 @@ export interface Redactor {
     body: (value: unknown) => unknown;
     headers: (headers: Record<string, unknown> | undefined) => Record<string, unknown>;
     url: (url: string) => string;
+    /** Masks secrets in free text (console output). */
+    text: (text: string) => string;
 }
 
 // accessToken, access_token and Access-Token all normalise to "accesstoken".
@@ -40,8 +42,9 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
     Object.prototype.toString.call(value) === '[object Object]';
 
 // Empty stays empty so you can still tell "not sent" from "sent".
+// A yes/no (`hasPin: true`) can't leak a secret, and is useful when debugging.
 const maskValue = (value: unknown) =>
-    value === '' || value === null || value === undefined ? value : MASK;
+    value === '' || value === null || value === undefined || typeof value === 'boolean' ? value : MASK;
 
 const MAX_DEPTH = 50;
 
@@ -57,23 +60,97 @@ export const maskedHeaderNames = ({ remove = [] }: RedactOptions = {}) => {
     return DEFAULT_SENSITIVE_HEADERS.filter(h => !removed.has(normalize(h)));
 };
 
+/**
+ * The words in a field name: `newPassword` -> new, password; `transaction_pin` ->
+ * transaction, pin; `signedURL` -> signed, url; `x-api-key` -> x, api, key.
+ */
+export const fieldWords = (key: string) =>
+    key
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean);
+
+const CACHE_LIMIT = 5000;
+
+/**
+ * Decides whether a field is a secret. A configured name matches a field when it
+ * is one or more whole words of the field's name: `password` matches
+ * `newPassword` and `password_confirm`, `pin` matches `transactionPin` and
+ * `pins`, but not `shipping` or `spinner`. A name with dots
+ * (`deviceInfo.uniqueId`) matches that exact path. Names in `remove` are never
+ * masked, so a single field can be switched off without dropping its word.
+ */
+export const createFieldMatcher = ({ add = [], remove = [] }: RedactOptions = {}) => {
+    const removed = new Set(remove.map(normalize));
+    const words = new Set<string>();
+    const paths: string[][] = [];
+    for (const name of [...DEFAULT_SENSITIVE_FIELDS, ...add]) {
+        if (name.includes('.')) {
+            const parts = name.split('.').map(normalize).filter(Boolean);
+            if (parts.length && !removed.has(normalize(name))) paths.push(parts);
+        } else if (!removed.has(normalize(name))) {
+            words.add(normalize(name));
+        }
+    }
+    const longest = Math.max(0, ...Array.from(words, w => w.length));
+    const cache = new Map<string, boolean>();
+
+    const byWords = (key: string) => {
+        const cached = cache.get(key);
+        if (cached !== undefined) return cached;
+        let hit = false;
+        if (!removed.has(normalize(key))) {
+            const parts = fieldWords(key);
+            outer: for (let i = 0; i < parts.length; i++) {
+                let run = '';
+                for (let j = i; j < parts.length; j++) {
+                    run += parts[j];
+                    if (run.length > longest + 1) break;
+                    // `pins`, `tokens`, `passwords`
+                    if (words.has(run) || (run.length > 3 && run.endsWith('s') && words.has(run.slice(0, -1)))) {
+                        hit = true;
+                        break outer;
+                    }
+                }
+            }
+        }
+        if (cache.size >= CACHE_LIMIT) cache.clear();
+        cache.set(key, hit);
+        return hit;
+    };
+
+    /** `path` is the names of the parent objects, outermost first. */
+    return (key: string, path: string[] = []) => {
+        if (byWords(key)) return true;
+        if (!paths.length || removed.has(normalize(key))) return false;
+        const full = [...path, key].map(normalize);
+        return paths.some(p => p.length <= full.length && p.every((part, i) => part === full[full.length - p.length + i]));
+    };
+};
+
+// Console text: `password=abc`, `"token": "abc"`, `{ pin: '1234' }`.
+const KEY_VALUE = /(["'`]?)([A-Za-z_$][\w$.-]{0,63})\1(\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&{}[\]()'"`]+)/g;
+const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)([^\s@/]+)@/gi;
+const AUTH_SCHEME = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g;
+const JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
+const LITERALS = new Set(['true', 'false', 'null', 'undefined']);
+
 export const createRedactor = ({ add = [], remove = [] }: RedactOptions = {}): Redactor => {
     const removed = new Set(remove.map(normalize));
-    const fields = new Set(
-        [...DEFAULT_SENSITIVE_FIELDS, ...add].map(normalize).filter(f => !removed.has(f))
-    );
     const headerNames = new Set(
         DEFAULT_SENSITIVE_HEADERS.filter(h => !removed.has(normalize(h)))
     );
-    const isSensitive = (key: string) => fields.has(normalize(key));
+    const isSensitive = createFieldMatcher({ add, remove });
 
-    const body = (value: unknown, depth = 0): unknown => {
-        if (depth > MAX_DEPTH) return value;
-        if (Array.isArray(value)) return value.map(v => body(v, depth + 1));
+    const body = (value: unknown, path: string[] = []): unknown => {
+        if (path.length > MAX_DEPTH) return value;
+        if (Array.isArray(value)) return value.map(v => body(v, path));
         if (!isPlainObject(value)) return value;
         const out: Record<string, unknown> = {};
         for (const [key, v] of Object.entries(value)) {
-            out[key] = isSensitive(key) ? maskValue(v) : body(v, depth + 1);
+            out[key] = isSensitive(key, path) ? maskValue(v) : body(v, [...path, key]);
         }
         return out;
     };
@@ -103,5 +180,20 @@ export const createRedactor = ({ add = [], remove = [] }: RedactOptions = {}): R
         return `${input.slice(0, q)}?${params.join('&')}`;
     };
 
-    return { body: v => body(v), headers, url };
+    /** Free text such as console output: best effort, by pattern. */
+    const text = (input: string) => {
+        if (!input) return input;
+        return input
+            .replace(URL_CREDENTIALS, `$1${MASK}@`)
+            .replace(AUTH_SCHEME, `$1 ${MASK}`)
+            .replace(JWT, MASK)
+            .replace(KEY_VALUE, (all, quote: string, key: string, sep: string, value: string) => {
+                if (!isSensitive(key.split('.').pop()!, key.split('.').slice(0, -1)) || LITERALS.has(value) || value === MASK) return all;
+                const q = /^["'`]/.test(value) ? value[0] : '';
+                if (q && value.length <= 2) return all;
+                return `${quote}${key}${quote}${sep}${q}${MASK}${q}`;
+            });
+    };
+
+    return { body: v => body(v), headers, url, text };
 };

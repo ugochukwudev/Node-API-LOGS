@@ -4,6 +4,12 @@ import { Redactor } from './redact';
 
 const BATCH = 500;
 
+const maskLines = (redactor: Redactor, lines: unknown): string[] => {
+    if (Array.isArray(lines)) return lines.map(l => redactor.text(String(l)));
+    if (typeof lines === 'string' && lines) return [redactor.text(lines)];
+    return [];
+};
+
 /** Logs written before v3: their bodies and headers are stored inline, unmasked. */
 export const V2_LOGS = {
     $or: [
@@ -26,7 +32,7 @@ export const maskStoredLogs = async (
 ): Promise<number> => {
     let done = 0;
     for (;;) {
-        const batch = await ApiLog.find(V2_LOGS, { requestBody: 1, responseBody: 1, headers: 1, endpoint: 1 }).limit(BATCH).lean();
+        const batch = await ApiLog.find(V2_LOGS, { requestBody: 1, responseBody: 1, headers: 1, endpoint: 1, sessionLogs: 1 }).limit(BATCH).lean();
         if (!batch.length) break;
 
         const blobs = new Map<string, PreparedBlob>();
@@ -45,6 +51,7 @@ export const maskStoredLogs = async (
                         requestBodyRef: ref(redactor.body(log.requestBody)),
                         responseBodyRef: ref(redactor.body(log.responseBody)),
                         headersRef: ref(redactor.headers(log.headers)),
+                        sessionLogs: maskLines(redactor, (log as any).sessionLogs),
                     },
                     $unset: { requestBody: '', responseBody: '', headers: '' },
                 },

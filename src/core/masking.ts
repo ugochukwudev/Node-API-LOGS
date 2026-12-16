@@ -3,7 +3,7 @@ import { MaskSettings } from '../models/masksettings.model';
 import { getRedactOptions, getRedactSources, setDashboardRedact } from '.';
 import { internalWarn } from './capture';
 import {
-    DEFAULT_SENSITIVE_FIELDS, DEFAULT_SENSITIVE_HEADERS, maskedFieldNames, maskedHeaderNames, normalizeField, parseFieldNames,
+    createFieldMatcher, DEFAULT_SENSITIVE_FIELDS, DEFAULT_SENSITIVE_HEADERS, maskedFieldNames, maskedHeaderNames, normalizeField, parseFieldNames,
 } from './redact';
 
 /** How often each server picks up changes saved on another server. */
@@ -49,8 +49,9 @@ export const maskOverview = async () => {
 export class MaskSettingsError extends Error {}
 
 /**
- * Save the dashboard's fields. Only built-in fields and headers can be switched
- * off, and fields set in code stay as code says.
+ * Save the dashboard's fields. Anything that would be masked can be switched
+ * off: a built-in name (`pin`, which also stops `transactionPin`), or one field
+ * caught by a word (`tokenType`). Fields set in code stay as code says.
  */
 export const saveMaskSettings = async (input: { add?: unknown; remove?: unknown }, updatedBy: string | null) => {
     let add: string[];
@@ -65,8 +66,9 @@ export const saveMaskSettings = async (input: { add?: unknown; remove?: unknown 
     const inCode = (list: string[] | undefined, name: string) => (list || []).some(c => normalizeField(c) === normalizeField(name));
     const fromCode = remove.find(r => inCode(code.add, r));
     if (fromCode) throw new MaskSettingsError(`"${fromCode}" is masked by the redact option in your code, so it can't be switched off here.`);
-    const notBuiltIn = remove.find(r => !isBuiltIn(r));
-    if (notBuiltIn) throw new MaskSettingsError(`"${notBuiltIn}" isn't a built-in field. To stop masking a field you added, remove it from your fields.`);
+    const wouldMask = createFieldMatcher({ add: [...(code.add || []), ...add] });
+    const notMasked = remove.find(r => !isBuiltIn(r) && !wouldMask(r.split('.').pop()!, r.split('.').slice(0, -1)));
+    if (notMasked) throw new MaskSettingsError(`"${notMasked}" isn't masked, so there's nothing to switch off. To stop masking a field you added, remove it from your fields.`);
     // Adding a built-in field is a no-op; adding a field code already adds is fine but pointless.
     add = add.filter(a => !isBuiltIn(a) && !inCode(code.add, a));
 

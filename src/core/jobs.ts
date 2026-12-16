@@ -109,8 +109,8 @@ const finishRun = async (id: Types.ObjectId, startedAt: number, sessionLogs: str
         status: failed ? 'failed' : 'completed',
         finishedAt: new Date(),
         duration: Date.now() - startedAt,
-        sessionLogs,
-        error: failed ? String(error?.stack || error?.message || error) : null,
+        sessionLogs: sessionLogs.map(line => getWriter().redactor.text(line)),
+        error: failed ? getWriter().redactor.text(String(error?.stack || error?.message || error)) : null,
         resultRef: failed ? null : await storeValue(outcome.result),
     });
 };

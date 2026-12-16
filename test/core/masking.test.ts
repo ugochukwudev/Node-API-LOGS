@@ -53,21 +53,27 @@ describe("masked fields managed in the dashboard", () => {
 	it("keeps code settings in charge and explains what can't be changed", async () => {
 		configureCore({ redact: { add: ["bvn"] } });
 		expect((await save({ remove: ["bvn"] }).expect(400)).body.message).toMatch(/redact option in your code/);
-		expect((await save({ remove: ["nin"] }).expect(400)).body.message).toMatch(/isn't a built-in field/);
+		expect((await save({ remove: ["nin"] }).expect(400)).body.message).toMatch(/isn't masked/);
 		expect((await save({ add: ["bad name"] }).expect(400)).body.message).toMatch(/isn't a field name/);
 
-		// Built-in and code fields aren't stored twice; pass_code and passCode are one field.
-		const res = await save({ add: ["password", "bvn", "passCode", "pass_code"] }).expect(200);
-		expect(res.body.dashboard.add).toEqual(["passCode"]);
+		// Built-in and code fields aren't stored twice; account_number and accountNumber are one field.
+		const res = await save({ add: ["password", "bvn", "accountNumber", "account_number"] }).expect(200);
+		expect(res.body.dashboard.add).toEqual(["accountNumber"]);
 		expect(res.body.code.add).toEqual(["bvn"]);
 	});
 
 	it("other servers pick the change up from the database", async () => {
-		await save({ add: ["passcode"] }).expect(200);
+		await save({ add: ["nin"] }).expect(200);
 		setDashboardRedact({}); // another server that hasn't refreshed yet
-		expect((await logBody({ passcode: "1" })).requestBody.passcode).toBe("1");
+		expect((await logBody({ nin: "1" })).requestBody.nin).toBe("1");
 		await loadMaskSettings();
-		expect((await logBody({ passcode: "1" })).requestBody.passcode).toBe(MASK);
+		expect((await logBody({ nin: "1" })).requestBody.nin).toBe(MASK);
+	});
+
+	it("can switch off one field caught by a word", async () => {
+		await save({ remove: ["tokenType"] }).expect(200);
+		const log = await logBody({ tokenType: "Bearer", accessToken: "x" });
+		expect(log.requestBody).toEqual({ tokenType: "Bearer", accessToken: MASK });
 	});
 
 	it("is for admins only", async () => {

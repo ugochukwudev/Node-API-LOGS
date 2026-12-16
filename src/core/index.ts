@@ -3,11 +3,14 @@ import { Types } from 'mongoose';
 import { captureResponseBody, DEFAULT_MAX_BODY_BYTES, runWithCapture } from './capture';
 import { createRedactor, RedactOptions } from './redact';
 import { LogWriter } from './writer';
+import { BodyRule, createBodyPolicy } from './bodies';
 
 export interface CoreOptions {
     redact?: RedactOptions;
     /** Largest response body kept per request, in bytes. Default 1 MB. */
     maxBodyBytes?: number;
+    /** Per-route rules for what to keep of request and response bodies. */
+    bodies?: BodyRule[];
 }
 
 const state = {
@@ -33,9 +36,10 @@ const applyRedact = () => {
     state.writer.redactor = createRedactor(getRedactOptions());
 };
 
-export const configureCore = ({ redact, maxBodyBytes }: CoreOptions = {}) => {
+export const configureCore = ({ redact, maxBodyBytes, bodies }: CoreOptions = {}) => {
     state.codeRedact = redact || {};
     applyRedact();
+    state.writer.bodyRule = createBodyPolicy(bodies);
     if (maxBodyBytes) state.maxBodyBytes = maxBodyBytes;
 };
 
