@@ -105,7 +105,7 @@ describe("createRedactor", () => {
 	});
 
 	it("does not mask words that merely contain a secret word", () => {
-		const input = { shipping: "DHL", spinner: 1, pinned: "yes", passport: "A1", bypassed: "no", topic: "x" };
+		const input = { shipping: "DHL", spinner: 1, pinned: "yes", passport: "A1", bypassed: "no", topic: "x", tokenizer: "bpe" };
 		expect(r.body(input)).toEqual(input);
 	});
 
